@@ -1,0 +1,28 @@
+import type { BudgetItem, PersonType } from '@/types'
+
+function normalize(text: string): string {
+  return text.toLowerCase().replace(/\s/g, '')
+}
+
+type Matchable = Pick<BudgetItem, 'id' | 'person_type' | 'card_keywords'>
+
+/** 가맹점명에 키워드가 포함된 고정지출. 여러 개면 카드 주인의 항목, 그다음 더 긴 키워드를 우선한다 */
+export function matchBudgetItem<T extends Matchable>(merchant: string, person: PersonType, items: T[]): T | null {
+  const name = normalize(merchant)
+  let best: { item: T; score: number } | null = null
+  for (const item of items) {
+    for (const keyword of item.card_keywords) {
+      const key = normalize(keyword)
+      if (!key || !name.includes(key)) continue
+      const score = key.length + (item.person_type === person ? 1000 : 0)
+      if (!best || score > best.score) best = { item, score }
+    }
+  }
+  return best?.item ?? null
+}
+
+/** 매달 바뀌는 부분(월, 번호)을 뺀 키워드. 예: "아파트관리비_08월..." → "아파트관리비" */
+export function suggestKeyword(merchant: string): string {
+  const prefix = merchant.split(/\d/)[0].replace(/[\s_\-(]+$/, '')
+  return prefix.length >= 2 ? prefix : merchant
+}

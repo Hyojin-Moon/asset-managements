@@ -1,4 +1,5 @@
-import { normalizeDate, normalizeAmount, type ParsedCardRow } from './card-parser'
+import { normalizeDate, parseAmount, type ParsedCardRow } from './card-parser'
+import { resolveCancellations, type CardLine } from './cancellations'
 
 /**
  * 국민카드 엑셀 감지
@@ -24,12 +25,13 @@ export function detectKBCard(data: unknown[][]): boolean {
  * 이용일자 | 가맹점명 | 이용금액 | ...
  */
 export function parseKBCard(data: unknown[][]): ParsedCardRow[] {
-  const rows: ParsedCardRow[] = []
+  const rows: CardLine[] = []
   let headerIdx = -1
   let dateCol = -1
   let merchantCol = -1
   let amountCol = -1
   let statusCol = -1
+  let approvalCol = -1
 
   // 헤더 행 찾기
   for (let i = 0; i < Math.min(data.length, 15); i++) {
@@ -42,6 +44,7 @@ export function parseKBCard(data: unknown[][]): ParsedCardRow[] {
       if (/가맹점(명)?$|이용가맹점|이용처/.test(cell) && merchantCol === -1) merchantCol = j
       if (/이용금액$|이용\s?금액$|거래금액/.test(cell) && amountCol === -1) amountCol = j
       if (/결제상태|상태/.test(cell) && statusCol === -1) statusCol = j
+      if (/승인번호/.test(cell) && approvalCol === -1) approvalCol = j
     }
 
     if (dateCol >= 0 && merchantCol >= 0 && amountCol >= 0) {
@@ -50,31 +53,30 @@ export function parseKBCard(data: unknown[][]): ParsedCardRow[] {
     }
   }
 
-  if (headerIdx === -1) return rows
+  if (headerIdx === -1) return []
 
   for (let i = headerIdx + 1; i < data.length; i++) {
     const row = data[i]
     if (!row || row.length === 0) continue
 
-    // 결제상태가 '취소'인 건 스킵
-    if (statusCol >= 0) {
-      const status = String(row[statusCol] ?? '').trim()
-      if (/취소/.test(status)) continue
-    }
+    const cancelFlag = statusCol >= 0 && /취소/.test(String(row[statusCol] ?? ''))
 
     const dateVal = normalizeDate(row[dateCol])
     const merchant = String(row[merchantCol] ?? '').trim()
-    const amount = normalizeAmount(row[amountCol])
+    const signed = parseAmount(row[amountCol])
 
-    if (!dateVal || !merchant || amount <= 0) continue
+    if (!dateVal || !merchant || signed === 0) continue
 
     rows.push({
       transactionDate: dateVal,
       merchantName: merchant,
-      amount,
+      amount: Math.abs(signed),
+      approvalNo: approvalCol >= 0 ? String(row[approvalCol] ?? '').trim() || undefined : undefined,
+      isCancel: cancelFlag || signed < 0,
+      isNegative: signed < 0,
       originalData: Object.fromEntries(row.map((v, idx) => [String(idx), v])),
     })
   }
 
-  return rows
+  return resolveCancellations(rows)
 }

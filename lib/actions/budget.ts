@@ -75,6 +75,7 @@ export async function createBudgetItem(data: {
   effective_until?: string
   memo?: string
   auto_generate?: boolean
+  card_keywords?: string[]
 }): Promise<ActionResult> {
   const supabase = await createClient()
   const familyId = await getFamilyId()
@@ -92,6 +93,7 @@ export async function createBudgetItem(data: {
     effective_until: data.effective_until ? `${data.effective_until}-01` : null,
     memo: data.memo || null,
     auto_generate: data.auto_generate ?? false,
+    card_keywords: data.card_keywords ?? [],
   })
 
   if (error) return { success: false, error: error.message }
@@ -114,6 +116,7 @@ export async function updateBudgetItem(
     effective_until?: string | null
     memo?: string | null
     auto_generate?: boolean
+    card_keywords?: string[]
   }
 ): Promise<ActionResult> {
   const supabase = await createClient()
@@ -128,6 +131,7 @@ export async function updateBudgetItem(
   if (data.effective_until !== undefined) updateData.effective_until = data.effective_until ? `${data.effective_until}-01` : null
   if (data.memo !== undefined) updateData.memo = data.memo
   if (data.auto_generate !== undefined) updateData.auto_generate = data.auto_generate
+  if (data.card_keywords !== undefined) updateData.card_keywords = data.card_keywords
 
   const { error } = await supabase
     .from('budget_items')

@@ -2,9 +2,9 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
-import { redirect } from 'next/navigation'
 import * as XLSX from 'xlsx'
 import { parseCardStatement } from '@/lib/parsers/card-parser'
+import { matchBudgetItem } from '@/lib/utils/card-match'
 import type { ActionResult, CardProvider, PersonType } from '@/types'
 
 async function getFamilyId() {
@@ -36,19 +36,9 @@ export async function uploadCardStatement(formData: FormData): Promise<ActionRes
   const { familyId, userId } = await getFamilyId()
   if (!familyId) return { success: false, error: '인증이 필요합니다.' }
 
-  // 1. 엑셀 파싱 (여러 시트 지원 - 상세 시트 자동 탐색)
+  // 1. 엑셀 파싱
   const buffer = await file.arrayBuffer()
   const workbook = XLSX.read(buffer, { type: 'array' })
-
-  // 상세 내역 시트 찾기 (삼성카드: 국내이용내역/해외이용내역, 국민: 이용내역 등)
-  const detailSheetKeywords = ['이용내역', '거래내역', '명세', '상세']
-  let bestSheetName = workbook.SheetNames[0]
-  for (const name of workbook.SheetNames) {
-    if (detailSheetKeywords.some((kw) => name.includes(kw))) {
-      bestSheetName = name
-      break
-    }
-  }
 
   // 여러 시트에서 파싱 시도 → 가장 많은 행을 반환하는 시트 사용
   let bestRows: ReturnType<typeof parseCardStatement> = { rows: [], detectedProvider: 'other' }
@@ -67,24 +57,67 @@ export async function uploadCardStatement(formData: FormData): Promise<ActionRes
     return { success: false, error: '파싱된 거래가 없습니다. 엑셀 형식을 확인해주세요.' }
   }
 
-  // 2. 자동 카테고리 매칭
-  const { data: rules } = await supabase
-    .from('category_mapping_rules')
-    .select('keyword, category_id, priority')
-    .order('priority', { ascending: false })
+  // 2. 고정지출·카테고리 매칭, 이전 업로드와 비교
+  const approvalNos = [...new Set(parsedRows.flatMap((row) => row.approvalNo ?? []))]
+  const [{ data: rules }, { data: items }, { data: previousRows, error: previousError }] = await Promise.all([
+    supabase
+      .from('category_mapping_rules')
+      .select('keyword, category_id, priority')
+      .order('priority', { ascending: false }),
+    supabase
+      .from('budget_items')
+      .select('id, person_type, category_id, card_keywords')
+      .eq('type', 'expense')
+      .eq('is_active', true),
+    supabase
+      .from('card_statement_rows')
+      .select('id, approval_no, transaction_date, card_statement_imports(status)')
+      .in('approval_no', approvalNos),
+  ])
+  // 중복 여부를 모르는 채로 저장하면 거래가 두 번 등록될 수 있다
+  if (previousError) return { success: false, error: previousError.message }
 
-  const mappingRules = rules ?? []
-  let matchedCount = 0
+  // 실제 거래가 남아 있는 행만 취소·금액 수정 대상이 된다
+  const previousIds = (previousRows ?? []).map((row) => row.id)
+  const { data: registered, error: registeredError } = await supabase
+    .from('transactions')
+    .select('card_statement_row_id, amount')
+    .in('card_statement_row_id', previousIds)
+  if (registeredError) return { success: false, error: registeredError.message }
+  const registeredAmounts = new Map((registered ?? []).map((tx) => [tx.card_statement_row_id as string, tx.amount as number]))
 
-  const rowsWithCategory = parsedRows.map((row) => {
-    const matched = matchMerchant(row.merchantName, mappingRules)
-    if (matched) matchedCount++
+  // 이전 업로드의 거래를 모두 지우고 다시 올리는 경우에는 중복으로 보지 않는다
+  const hasLivePrevious = registeredAmounts.size > 0 || (previousRows ?? []).some((row) =>
+    ((row.card_statement_imports as unknown) as { status: string } | null)?.status === 'reviewing')
+
+  const rowsToSave = parsedRows.map((row) => {
+    const previous = row.approvalNo
+      ? (previousRows ?? []).filter((p) => p.approval_no === row.approvalNo && p.transaction_date === row.transactionDate)
+      : []
+    const registeredRow = previous.find((p) => registeredAmounts.has(p.id))
+    const item = matchBudgetItem(row.merchantName, personType, items ?? [])
+
+    let excludeReason: 'cancelled' | 'duplicate' | 'partial' | null = null
+    if (row.status === 'cancelled') excludeReason = 'cancelled'
+    else if (registeredRow && row.status === 'partial' && registeredAmounts.get(registeredRow.id) !== row.amount) excludeReason = 'partial'
+    else if (previous.length > 0 && hasLivePrevious) excludeReason = 'duplicate'
+
+    const categoryId = item?.category_id ?? matchMerchant(row.merchantName, rules ?? [])
     return {
-      ...row,
-      categoryId: matched,
-      isMatched: !!matched,
+      transaction_date: row.transactionDate,
+      merchant_name: row.merchantName,
+      amount: row.amount,
+      approval_no: row.approvalNo ?? null,
+      category_id: categoryId,
+      budget_item_id: item?.id ?? null,
+      is_matched: !!categoryId || !!item,
+      is_excluded: excludeReason !== null,
+      exclude_reason: excludeReason,
+      adjusts_row_id: excludeReason === 'cancelled' || excludeReason === 'partial' ? registeredRow?.id ?? null : null,
+      original_data: row.originalData,
     }
   })
+  const matchedCount = rowsToSave.filter((row) => row.is_matched && !row.is_excluded).length
 
   // 3. import 레코드 생성
   const { data: importRecord, error: importError } = await supabase
@@ -108,17 +141,7 @@ export async function uploadCardStatement(formData: FormData): Promise<ActionRes
   }
 
   // 4. 파싱된 행 저장
-  const cardRows = rowsWithCategory.map((row) => ({
-    import_id: importRecord.id,
-    family_id: familyId,
-    transaction_date: row.transactionDate,
-    merchant_name: row.merchantName,
-    amount: row.amount,
-    category_id: row.categoryId || null,
-    is_matched: row.isMatched,
-    is_excluded: false,
-    original_data: row.originalData,
-  }))
+  const cardRows = rowsToSave.map((row) => ({ ...row, import_id: importRecord.id, family_id: familyId }))
 
   const { error: rowsError } = await supabase
     .from('card_statement_rows')
@@ -196,6 +219,43 @@ export async function updateCardRowCategory(
 }
 
 /**
+ * 카드 행을 고정지출에 연결 (null이면 해제)
+ */
+export async function linkCardRow(rowId: string, budgetItemId: string | null, categoryId?: string | null): Promise<ActionResult> {
+  const supabase = await createClient()
+  const { error } = await supabase
+    .from('card_statement_rows')
+    .update({ budget_item_id: budgetItemId, ...(categoryId && { category_id: categoryId, is_matched: true }) })
+    .eq('id', rowId)
+
+  if (error) return { success: false, error: error.message }
+  revalidatePath('/card-upload')
+  return { success: true }
+}
+
+/**
+ * 고정지출에 카드 가맹점 키워드 추가
+ */
+export async function addCardKeyword(budgetItemId: string, keyword: string): Promise<ActionResult> {
+  const supabase = await createClient()
+  const { data: item, error: fetchError } = await supabase
+    .from('budget_items')
+    .select('card_keywords')
+    .eq('id', budgetItemId)
+    .single()
+  if (fetchError || !item) return { success: false, error: '고정지출을 찾을 수 없습니다.' }
+
+  const { error } = await supabase
+    .from('budget_items')
+    .update({ card_keywords: [...new Set([...item.card_keywords, keyword])] })
+    .eq('id', budgetItemId)
+  if (error) return { success: false, error: error.message }
+
+  revalidatePath('/expenses')
+  return { success: true }
+}
+
+/**
  * 행 제외 토글
  */
 export async function toggleCardRowExclusion(rowId: string, excluded: boolean): Promise<ActionResult> {
@@ -216,54 +276,8 @@ export async function toggleCardRowExclusion(rowId: string, excluded: boolean): 
  */
 export async function confirmCardImport(importId: string): Promise<ActionResult> {
   const supabase = await createClient()
-  const { familyId, userId } = await getFamilyId()
-  if (!familyId) return { success: false, error: '인증이 필요합니다.' }
-
-  // import 정보 가져오기
-  const { data: importData } = await supabase
-    .from('card_statement_imports')
-    .select('person_type, card_provider')
-    .eq('id', importId)
-    .single()
-
-  if (!importData) return { success: false, error: 'Import를 찾을 수 없습니다.' }
-
-  // 미제외 행 가져오기
-  const { data: rows } = await supabase
-    .from('card_statement_rows')
-    .select('*')
-    .eq('import_id', importId)
-    .eq('is_excluded', false)
-
-  if (!rows || rows.length === 0) {
-    return { success: false, error: '확정할 거래가 없습니다.' }
-  }
-
-  // transactions로 변환
-  const transactions = rows.map((row) => ({
-    family_id: familyId,
-    type: 'expense' as const,
-    category_id: row.category_id,
-    person_type: importData.person_type,
-    description: row.merchant_name,
-    amount: row.amount,
-    transaction_date: row.transaction_date,
-    is_emergency: false,
-    card_provider: importData.card_provider,
-    card_statement_row_id: row.id,
-    created_by: userId,
-  }))
-
-  const { error: txError } = await supabase.from('transactions').insert(transactions)
-  if (txError) return { success: false, error: txError.message }
-
-  // import 상태 업데이트
-  const { error: updateError } = await supabase
-    .from('card_statement_imports')
-    .update({ status: 'confirmed', confirmed_at: new Date().toISOString() })
-    .eq('id', importId)
-
-  if (updateError) return { success: false, error: updateError.message }
+  const { error } = await supabase.rpc('confirm_card_import', { p_import_id: importId })
+  if (error) return { success: false, error: error.message }
 
   revalidatePath('/card-upload')
   revalidatePath('/transactions')

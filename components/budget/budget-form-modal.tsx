@@ -41,6 +41,7 @@ export function BudgetFormModal({ open, onClose, type, editItem, categories }: B
         effective_until: editItem.effective_until?.slice(0, 7) || '',
         memo: editItem.memo || '',
         auto_generate: editItem.auto_generate ?? false,
+        card_keywords: (editItem.card_keywords ?? []).join(', '),
       }
     }
     return {
@@ -53,6 +54,7 @@ export function BudgetFormModal({ open, onClose, type, editItem, categories }: B
       effective_until: '',
       memo: '',
       auto_generate: false,
+      card_keywords: '',
     }
   })
 
@@ -78,6 +80,7 @@ export function BudgetFormModal({ open, onClose, type, editItem, categories }: B
       effective_until: form.effective_until || undefined,
       memo: form.memo || undefined,
       auto_generate: form.auto_generate,
+      card_keywords: form.card_keywords.split(',').map((k) => k.trim()).filter(Boolean),
     }
 
     const result = isEdit
@@ -180,6 +183,21 @@ export function BudgetFormModal({ open, onClose, type, editItem, categories }: B
             clearable
           />
         </div>
+
+        {isExpense && (
+          <div>
+            <Input
+              id="card_keywords"
+              label="카드 가맹점 키워드 (선택)"
+              placeholder="예: 아파트관리비"
+              value={form.card_keywords}
+              onChange={(e) => setForm({ ...form, card_keywords: e.target.value })}
+            />
+            <p className="text-xs text-muted-foreground mt-1.5">
+              카드 명세서에 이 이름이 있으면 그 달 금액을 실제 금액으로 바꿉니다. 여러 개는 쉼표로 구분하세요
+            </p>
+          </div>
+        )}
 
         <Input
           id="memo"

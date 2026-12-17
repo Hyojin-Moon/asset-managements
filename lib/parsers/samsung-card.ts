@@ -1,4 +1,5 @@
-import { normalizeDate, normalizeAmount, type ParsedCardRow } from './card-parser'
+import { normalizeDate, parseAmount, type ParsedCardRow } from './card-parser'
+import { resolveCancellations, type CardLine } from './cancellations'
 
 /**
  * 삼성카드 엑셀 감지
@@ -28,12 +29,13 @@ export function detectSamsungCard(data: unknown[][]): boolean {
  * 카드번호 | 취소구분 | 본인가족구분 | 승인일자 | 승인시각 | 업종 | 가맹점명 | 승인금액(USD) | 현지이용금액 | 현지거래통화 | 승인번호
  */
 export function parseSamsungCard(data: unknown[][]): ParsedCardRow[] {
-  const rows: ParsedCardRow[] = []
+  const rows: CardLine[] = []
   let headerIdx = -1
   let dateCol = -1
   let merchantCol = -1
   let amountCol = -1
   let cancelCol = -1
+  let approvalCol = -1
   let isOverseas = false
 
   // 헤더 행 찾기
@@ -46,6 +48,7 @@ export function parseSamsungCard(data: unknown[][]): ParsedCardRow[] {
     merchantCol = -1
     amountCol = -1
     cancelCol = -1
+    approvalCol = -1
 
     for (let j = 0; j < row.length; j++) {
       const cell = String(row[j] ?? '').trim()
@@ -67,6 +70,7 @@ export function parseSamsungCard(data: unknown[][]): ParsedCardRow[] {
       if (/취소여부|취소구분/.test(cell) && cancelCol === -1) {
         cancelCol = j
       }
+      if (/승인번호/.test(cell) && approvalCol === -1) approvalCol = j
     }
 
     if (dateCol >= 0 && merchantCol >= 0 && amountCol >= 0) {
@@ -75,37 +79,33 @@ export function parseSamsungCard(data: unknown[][]): ParsedCardRow[] {
     }
   }
 
-  if (headerIdx === -1) return rows
+  if (headerIdx === -1) return []
 
   for (let i = headerIdx + 1; i < data.length; i++) {
     const row = data[i]
     if (!row || row.length === 0) continue
 
-    // 취소 건 스킵
-    if (cancelCol >= 0) {
-      const cancelVal = String(row[cancelCol] ?? '').trim()
-      // 국내: "-" = 정상, 해외: "" = 정상. 그 외(취소 등)는 스킵
-      if (cancelVal && cancelVal !== '-' && cancelVal !== '') continue
-    }
+    // 국내: "-" = 정상, 해외: "" = 정상. 그 외(전체취소 등)는 취소 줄
+    const cancelVal = cancelCol >= 0 ? String(row[cancelCol] ?? '').trim() : ''
+    const cancelFlag = cancelVal !== '' && cancelVal !== '-'
 
     const dateVal = normalizeDate(row[dateCol])
     const merchant = String(row[merchantCol] ?? '').trim()
-    const amount = normalizeAmount(row[amountCol])
+    const signed = parseAmount(row[amountCol])
 
-    if (!dateVal || !merchant || amount <= 0) continue
-
-    // 행 전체 텍스트로 취소 건 추가 체크
-    const rowText = row.map((c) => String(c ?? '')).join(' ')
-    if (/취소$/.test(rowText.trim())) continue
+    if (!dateVal || !merchant || signed === 0) continue
 
     rows.push({
       transactionDate: dateVal,
       merchantName: merchant,
-      amount,
+      amount: Math.abs(signed),
+      approvalNo: approvalCol >= 0 ? String(row[approvalCol] ?? '').trim() || undefined : undefined,
+      isCancel: cancelFlag || signed < 0,
+      isNegative: signed < 0,
       isOverseas,
       originalData: Object.fromEntries(row.map((v, idx) => [String(idx), v])),
     })
   }
 
-  return rows
+  return resolveCancellations(rows)
 }

@@ -27,6 +27,7 @@ export interface BudgetItem {
   sort_order: number
   is_active: boolean
   auto_generate: boolean
+  card_keywords: string[]
   created_at: string
   updated_at: string
 }
@@ -89,6 +90,10 @@ export interface CardStatementRow {
   category_name?: string | null
   is_matched: boolean
   is_excluded: boolean
+  approval_no?: string | null
+  exclude_reason?: 'cancelled' | 'duplicate' | 'partial' | null
+  budget_item_id?: string | null
+  adjusts_row_id?: string | null
   original_data?: Record<string, unknown> | null
   created_at: string
 }

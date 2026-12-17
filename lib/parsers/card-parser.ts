@@ -1,11 +1,15 @@
 import type { CardProvider } from '@/types'
 import { parseSamsungCard, detectSamsungCard } from './samsung-card'
 import { parseKBCard, detectKBCard } from './kb-card'
+import { resolveCancellations, type CardLine } from './cancellations'
 
 export interface ParsedCardRow {
   transactionDate: string    // YYYY-MM-DD
   merchantName: string
   amount: number
+  approvalNo?: string
+  /** cancelled: 전액 취소, partial: 부분 취소 후 남은 금액 */
+  status: 'normal' | 'cancelled' | 'partial'
   isOverseas?: boolean
   originalData: Record<string, unknown>
 }
@@ -46,7 +50,7 @@ export function parseCardStatement(
  * 범용 파서: 날짜/가맹점/금액 컬럼을 휴리스틱으로 찾음
  */
 function parseGeneric(data: unknown[][]): ParsedCardRow[] {
-  const rows: ParsedCardRow[] = []
+  const rows: CardLine[] = []
   let headerIdx = -1
   let dateCol = -1
   let nameCol = -1
@@ -56,7 +60,6 @@ function parseGeneric(data: unknown[][]): ParsedCardRow[] {
   for (let i = 0; i < Math.min(data.length, 15); i++) {
     const row = data[i]
     if (!row) continue
-    const joined = row.map((c) => String(c ?? '').trim()).join(' ')
 
     for (let j = 0; j < row.length; j++) {
       const cell = String(row[j] ?? '').trim()
@@ -71,7 +74,7 @@ function parseGeneric(data: unknown[][]): ParsedCardRow[] {
     }
   }
 
-  if (headerIdx === -1) return rows
+  if (headerIdx === -1) return []
 
   for (let i = headerIdx + 1; i < data.length; i++) {
     const row = data[i]
@@ -79,19 +82,21 @@ function parseGeneric(data: unknown[][]): ParsedCardRow[] {
 
     const dateVal = normalizeDate(row[dateCol])
     const merchant = String(row[nameCol] ?? '').trim()
-    const amount = normalizeAmount(row[amountCol])
+    const signed = parseAmount(row[amountCol])
 
-    if (!dateVal || !merchant || amount <= 0) continue
+    if (!dateVal || !merchant || signed === 0) continue
 
     rows.push({
       transactionDate: dateVal,
       merchantName: merchant,
-      amount,
+      amount: Math.abs(signed),
+      isCancel: signed < 0,
+      isNegative: signed < 0,
       originalData: Object.fromEntries(row.map((v, idx) => [String(idx), v])),
     })
   }
 
-  return rows
+  return resolveCancellations(rows)
 }
 
 /** 날짜 정규화: 다양한 포맷 → YYYY-MM-DD */
@@ -136,11 +141,11 @@ function formatDateStr(d: Date): string {
   return `${y}-${m}-${day}`
 }
 
-/** 금액 정규화: 콤마 제거, 음수/취소 처리 */
-export function normalizeAmount(val: unknown): number {
+/** 금액 변환: 콤마 제거. 취소 줄의 음수 부호는 유지한다 */
+export function parseAmount(val: unknown): number {
   if (val === null || val === undefined) return 0
-  if (typeof val === 'number') return Math.abs(val)
+  if (typeof val === 'number') return val
   const s = String(val).replace(/[,\s원]/g, '').trim()
   const n = parseInt(s, 10)
-  return isNaN(n) ? 0 : Math.abs(n)
+  return isNaN(n) ? 0 : n
 }

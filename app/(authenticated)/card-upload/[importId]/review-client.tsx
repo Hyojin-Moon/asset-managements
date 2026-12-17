@@ -12,8 +12,11 @@ import {
   toggleCardRowExclusion,
   confirmCardImport,
   saveMappingRule,
+  linkCardRow,
+  addCardKeyword,
   deleteCardImport,
 } from '@/lib/actions/card-upload'
+import { suggestKeyword } from '@/lib/utils/card-match'
 import { formatKRW } from '@/lib/utils/format'
 import {
   CheckCircle,
@@ -29,7 +32,13 @@ import {
   Trash2,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import type { CardStatementImport, CardStatementRow, ExpenseCategory } from '@/types'
+import type { BudgetItem, CardStatementImport, CardStatementRow, ExpenseCategory } from '@/types'
+
+const EXCLUDE_LABELS = {
+  cancelled: '취소됨',
+  duplicate: '이미 올린 내역',
+  partial: '부분 취소',
+}
 
 type FilterType = 'all' | 'matched' | 'unmatched' | 'excluded'
 
@@ -37,10 +46,12 @@ export function CardReviewClient({
   importData,
   rows: initialRows,
   categories,
+  budgetItems,
 }: {
   importData: CardStatementImport
   rows: CardStatementRow[]
   categories: ExpenseCategory[]
+  budgetItems: BudgetItem[]
 }) {
   const router = useRouter()
   const [rows, setRows] = useState<CardStatementRow[]>(initialRows)
@@ -66,6 +77,16 @@ export function CardReviewClient({
         return rows
     }
   }, [rows, filter])
+
+  // 같은 날 같은 가맹점·금액이 두 번 이상 남은 행 (취소 기록이 없어 제외하지 않고 표시만 한다)
+  const twinIds = useMemo(() => {
+    const groups = new Map<string, string[]>()
+    for (const r of rows.filter((r) => !r.is_excluded)) {
+      const key = `${r.transaction_date}|${r.merchant_name}|${r.amount}`
+      groups.set(key, [...(groups.get(key) ?? []), r.id])
+    }
+    return new Set([...groups.values()].filter((ids) => ids.length > 1).flat())
+  }, [rows])
 
   // 통계
   const stats = useMemo(() => {
@@ -98,6 +119,32 @@ export function CardReviewClient({
       )
     } else {
       toast.error(result.error || '카테고리 변경 실패')
+    }
+  }
+
+  // 고정지출 연결
+  async function handleLink(rowId: string, budgetItemId: string | null) {
+    const item = budgetItems.find((i) => i.id === budgetItemId)
+    const result = await linkCardRow(rowId, budgetItemId, item?.category_id)
+    if (result.success) {
+      setRows((prev) => prev.map((r) => (r.id === rowId ? {
+        ...r,
+        budget_item_id: budgetItemId,
+        ...(item?.category_id && { category_id: item.category_id, category_name: item.category_name, is_matched: true }),
+      } : r)))
+    } else {
+      toast.error(result.error || '연결 실패')
+    }
+  }
+
+  async function handleSaveKeyword(item: BudgetItem, merchantName: string) {
+    const keyword = suggestKeyword(merchantName)
+    const result = await addCardKeyword(item.id, keyword)
+    if (result.success) {
+      toast.success(`앞으로 "${keyword}"은(는) ${item.name}에 자동으로 연결됩니다`)
+      router.refresh()
+    } else {
+      toast.error(result.error || '저장 실패')
     }
   }
 
@@ -241,6 +288,10 @@ export function CardReviewClient({
                   key={row.id}
                   row={row}
                   categories={categories}
+                  budgetItems={budgetItems}
+                  isTwin={twinIds.has(row.id)}
+                  onLink={handleLink}
+                  onSaveKeyword={handleSaveKeyword}
                   isConfirmed={isConfirmed}
                   onCategoryChange={handleCategoryChange}
                   onToggleExclude={handleToggleExclude}
@@ -369,6 +420,10 @@ export function CardReviewClient({
 function ReviewRowItem({
   row,
   categories,
+  budgetItems,
+  isTwin,
+  onLink,
+  onSaveKeyword,
   isConfirmed,
   onCategoryChange,
   onToggleExclude,
@@ -376,12 +431,18 @@ function ReviewRowItem({
 }: {
   row: CardStatementRow
   categories: ExpenseCategory[]
+  budgetItems: BudgetItem[]
+  isTwin: boolean
+  onLink: (rowId: string, budgetItemId: string | null) => void
+  onSaveKeyword: (item: BudgetItem, merchantName: string) => void
   isConfirmed: boolean
   onCategoryChange: (rowId: string, categoryId: string) => void
   onToggleExclude: (rowId: string, excluded: boolean) => void
   onSaveRule: (merchantName: string, categoryId: string) => void
 }) {
   const [showCategorySelect, setShowCategorySelect] = useState(false)
+  const linkedItem = budgetItems.find((i) => i.id === row.budget_item_id)
+  const hasKeyword = linkedItem?.card_keywords.includes(suggestKeyword(row.merchant_name))
 
   return (
     <div
@@ -395,8 +456,16 @@ function ReviewRowItem({
           <div className="flex items-center gap-2 mb-1">
             <span className="text-xs text-muted-foreground">{row.transaction_date}</span>
             {row.is_excluded && (
-              <Badge className="bg-muted text-muted-foreground text-[10px]">제외</Badge>
+              <Badge className="bg-muted text-muted-foreground text-[10px]">
+                {row.exclude_reason ? EXCLUDE_LABELS[row.exclude_reason] : '제외'}
+              </Badge>
             )}
+            {row.is_excluded && row.adjusts_row_id && (
+              <Badge className="bg-warm-bg text-warm-dark text-[10px]">
+                {row.exclude_reason === 'partial' ? '등록된 거래 금액도 수정' : '등록된 거래도 삭제'}
+              </Badge>
+            )}
+            {isTwin && <Badge className="bg-warm-bg text-warm-dark text-[10px]">중복 확인</Badge>}
           </div>
           <p className="text-sm font-medium truncate">{row.merchant_name}</p>
 
@@ -433,6 +502,39 @@ function ReviewRowItem({
               </button>
             )}
           </div>
+
+          {/* 고정지출 연결 */}
+          {!row.is_excluded && (linkedItem || !isConfirmed) && (
+            <div className="mt-2 flex items-center gap-2 flex-wrap text-xs">
+              {isConfirmed ? (
+                <span className="text-muted-foreground">고정지출: {linkedItem?.name}</span>
+              ) : (
+                <select
+                  value={row.budget_item_id ?? ''}
+                  onChange={(e) => onLink(row.id, e.target.value || null)}
+                  aria-label={`${row.merchant_name} 고정지출 연결`}
+                  className={`h-8 max-w-full rounded-lg border-2 px-2 ${
+                    linkedItem ? 'border-secondary-light bg-secondary-bg text-secondary-dark font-medium' : 'border-border bg-surface text-muted-foreground'
+                  }`}
+                >
+                  <option value="">고정지출 아님</option>
+                  {budgetItems.map((i) => (
+                    <option key={i.id} value={i.id}>{i.name} · {i.person_type}</option>
+                  ))}
+                </select>
+              )}
+              {!isConfirmed && linkedItem && (
+                <>
+                  <span className="text-muted-foreground">예상 {formatKRW(linkedItem.amount)} → 실제 {formatKRW(row.amount)}</span>
+                  {!hasKeyword && (
+                    <button onClick={() => onSaveKeyword(linkedItem, row.merchant_name)} className="text-secondary-dark font-medium flex items-center gap-0.5">
+                      <BookmarkPlus className="h-3 w-3" /> 다음에도 자동 연결
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
 
           {/* 카테고리 선택 드롭다운 */}
           {showCategorySelect && !isConfirmed && (
