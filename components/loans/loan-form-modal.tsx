@@ -102,7 +102,13 @@ export function LoanFormModal({ onClose, editLoan, budgetItems }: LoanFormModalP
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Input id="principal_amount" label="대출 금액 (원)" inputMode="numeric" placeholder="0" value={form.principal_amount}
-            onChange={(e) => update({ principal_amount: formatAmountInput(e.target.value) })} required />
+            onChange={(e) => {
+              const amount = formatAmountInput(e.target.value)
+              // 아직 갚은 원금이 없으면(잔액 = 대출 금액) 잔액도 함께 맞춘다
+              update(form.current_balance === form.principal_amount
+                ? { principal_amount: amount, current_balance: amount }
+                : { principal_amount: amount })
+            }} required />
           <Input id="current_balance" label="현재 잔액 (원)" inputMode="numeric" placeholder="대출 금액과 동일" value={form.current_balance}
             onChange={(e) => update({ current_balance: formatAmountInput(e.target.value) })} />
           <Input id="interest_rate" label="금리 (연 %)" type="number" step="0.001" min="0" max="100" inputMode="decimal" placeholder="3.6" value={form.interest_rate}
