@@ -75,6 +75,7 @@ types/index.ts                     # 모든 공유 타입 (snake_case 필드명,
 
 - **person_type**: `'효진' | '호영' | '정우' | '공통'` — 모든 데이터가 인물별로 구분됨
 - **금액**: 원(KRW) 단위 정수 (`INTEGER`). UI에서 `formatKRW()` 또는 `formatKRWShort()`로 포맷
+- **recurrence**: `'monthly' | 'yearly' | 'one_time'` — 발생 월 판정은 `lib/utils/recurrence.ts`의 `isDueInMonth()`만 사용. yearly는 `effective_from`의 월에 매년 발생하며, 수입/지출 관리 합계에는 ÷12로 포함
 - **월 기반 관리**: `effective_from`/`effective_until` (YYYY-MM-01)로 예산 항목 기간 관리
 - **카드 명세서 흐름**: 엑셀 업로드 → SheetJS 파싱 → `category_mapping_rules` 키워드 자동분류 → 수동 리뷰 → 확정 시 `transactions` 벌크 INSERT
 - **monthly_summaries**: 월별 집계 캐시 테이블 (대시보드/리포트 성능 최적화)
@@ -138,6 +139,8 @@ types/index.ts                     # 모든 공유 타입 (snake_case 필드명,
 ```
 NEXT_PUBLIC_SUPABASE_URL=https://xxxxx.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOi...
+SUPABASE_SERVICE_ROLE_KEY=...   # 크론 전용 (서버)
+CRON_SECRET=...                 # 크론 인증 (서버)
 ```
 
 ## Responsive Design

@@ -1,6 +1,6 @@
 ---
 name: commit-push
-description: 변경사항을 분석하여 자동으로 커밋 메시지를 생성하고 푸시합니다. 키워드: 커밋, 푸시, git, 배포
+description: "변경사항을 분석하여 자동으로 커밋 메시지를 생성하고 푸시합니다. 키워드: 커밋, 푸시, git, 배포"
 user-invocable: true
 allowed-tools: Bash
 ---
@@ -10,7 +10,6 @@ allowed-tools: Bash
 ## 실행 단계
 
 1. **현재 브랜치 확인**: `git branch --show-current`
-   - 브랜치명에서 JIRA 이슈번호 형식이 있다면 추출 (예: `feature/EXP-976` → `EXP-976`)
 
 2. **변경사항 분석**:
    - `git status`로 변경된 파일 목록 확인
@@ -21,7 +20,7 @@ allowed-tools: Bash
    - 형식: `feat, docs, chore 등 : 변경 요약`
 
 4. **커밋 및 푸시**:
-   - `git add .`
+   - `git add <이번 작업 파일>` (관련 없는 파일은 제외)
    - `git commit -m "생성된 메시지"`
    - `git push origin 현재브랜치`
 
@@ -34,8 +33,8 @@ feat: 변경 요약
 ```
 
 ### 좋은 예시
-- `feat: 구독 해지 방지 페이지 UI 개선`
-- `feat: 스토어 장바구니 수량 계산 수정`
+- `feat: 연간 지출 항목 추가`
+- `feat: 월 합계 계산 수정`
 
 ### 커밋 메시지 작성 가이드
 - 변경의 "무엇"보다 "왜"에 초점

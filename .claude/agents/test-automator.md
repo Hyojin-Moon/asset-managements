@@ -23,7 +23,7 @@ $ARGUMENTS
 
 ### 1. 단위 테스트
 - 개별 함수/유틸리티
-- Redux 리듀서
+- Server Actions
 
 ### 2. 컴포넌트 테스트
 - 렌더링 확인
@@ -40,7 +40,7 @@ $ARGUMENTS
 __tests__/
 ├── components/[ComponentName].test.tsx
 ├── utils/[utilName].test.ts
-└── redux/[module].test.ts
+└── actions/[module].test.ts
 ```
 
 ## 템플릿
