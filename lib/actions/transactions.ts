@@ -2,7 +2,6 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
-import type { TransactionSort } from '@/lib/utils/sort'
 import type { ActionResult, TransactionType, PersonType, CardProvider } from '@/types'
 
 async function getFamilyId() {
@@ -19,73 +18,19 @@ async function getFamilyId() {
   return profile?.family_id ?? null
 }
 
-export async function getTransactions(filters: {
-  month?: string
-  personType?: PersonType
-  categoryId?: string
-  type?: TransactionType
-  search?: string
-  sort?: TransactionSort
-  page?: number
-  pageSize?: number
-}) {
+export async function getTransactions({ month, pageSize }: { month: string; pageSize: number }) {
   const supabase = await createClient()
-  const page = filters.page ?? 1
-  const pageSize = filters.pageSize ?? 30
-  const from = (page - 1) * pageSize
-  const to = from + pageSize - 1
+  const [y, m] = month.split('-').map(Number)
+  const lastDay = new Date(y, m, 0).getDate()
 
-  let query = supabase
+  const { data, error, count } = await supabase
     .from('transactions')
     .select('*, expense_categories(name)', { count: 'exact' })
-
-  if (filters.sort === 'name') {
-    query = query
-      .order('description', { ascending: true })
-      .order('transaction_date', { ascending: false })
-  } else if (filters.sort === 'amount_desc' || filters.sort === 'amount_asc') {
-    // id까지 정렬해 같은 금액이 많아도 페이지 간 중복·누락을 막는다
-    query = query
-      .order('amount', { ascending: filters.sort === 'amount_asc' })
-      .order('transaction_date', { ascending: false })
-      .order('id', { ascending: true })
-  } else if (filters.sort === 'oldest') {
-    query = query
-      .order('transaction_date', { ascending: true })
-      .order('created_at', { ascending: true })
-  } else {
-    query = query
-      .order('transaction_date', { ascending: false })
-      .order('created_at', { ascending: false })
-  }
-
-  if (filters.month) {
-    const start = `${filters.month}-01`
-    const [y, m] = filters.month.split('-').map(Number)
-    const endDate = new Date(y, m, 0)
-    const end = `${y}-${String(m).padStart(2, '0')}-${String(endDate.getDate()).padStart(2, '0')}`
-    query = query.gte('transaction_date', start).lte('transaction_date', end)
-  }
-
-  if (filters.personType) {
-    query = query.eq('person_type', filters.personType)
-  }
-
-  if (filters.categoryId) {
-    query = query.eq('category_id', filters.categoryId)
-  }
-
-  if (filters.type) {
-    query = query.eq('type', filters.type)
-  }
-
-  if (filters.search) {
-    query = query.ilike('description', `%${filters.search}%`)
-  }
-
-  query = query.range(from, to)
-
-  const { data, error, count } = await query
+    .gte('transaction_date', `${month}-01`)
+    .lte('transaction_date', `${month}-${String(lastDay).padStart(2, '0')}`)
+    .order('transaction_date', { ascending: false })
+    .order('created_at', { ascending: false })
+    .limit(pageSize)
 
   if (error) {
     console.error('getTransactions error:', error)
@@ -220,6 +165,35 @@ export async function deleteTransaction(id: string): Promise<ActionResult> {
   revalidatePath('/transactions')
   revalidatePath('/dashboard')
   return { success: true }
+}
+
+// id가 많으면 요청 주소가 너무 길어지므로 나눠서 보낸다
+const BULK_SIZE = 100
+
+function chunk(ids: string[]): string[][] {
+  return Array.from({ length: Math.ceil(ids.length / BULK_SIZE) }, (_, i) => ids.slice(i * BULK_SIZE, (i + 1) * BULK_SIZE))
+}
+
+export async function updateTransactionsCategory(ids: string[], categoryId: string): Promise<ActionResult> {
+  const supabase = await createClient()
+  const results = await Promise.all(chunk(ids).map((part) =>
+    supabase.from('transactions').update({ category_id: categoryId }).in('id', part).eq('type', 'expense')))
+
+  revalidatePath('/transactions')
+  revalidatePath('/dashboard')
+  const failed = results.find((r) => r.error)
+  return failed?.error ? { success: false, error: failed.error.message } : { success: true }
+}
+
+export async function deleteTransactions(ids: string[]): Promise<ActionResult> {
+  const supabase = await createClient()
+  const results = await Promise.all(chunk(ids).map((part) =>
+    supabase.from('transactions').delete().in('id', part)))
+
+  revalidatePath('/transactions')
+  revalidatePath('/dashboard')
+  const failed = results.find((r) => r.error)
+  return failed?.error ? { success: false, error: failed.error.message } : { success: true }
 }
 
 export async function deleteTransactionsByMonth(month: string): Promise<ActionResult> {
