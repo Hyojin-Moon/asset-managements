@@ -1,3 +1,4 @@
+import { expandKeyword } from './merchant-groups'
 import type { BudgetItem, PersonType } from '@/types'
 
 function normalize(text: string): string {
@@ -29,10 +30,12 @@ export function matchCategory(
   const name = normalize(merchant)
   let best: { id: string; priority: number; length: number } | null = null
   for (const rule of rules) {
-    const key = normalize(rule.keyword)
-    if (!key || !name.includes(key)) continue
-    if (!best || rule.priority > best.priority || (rule.priority === best.priority && key.length > best.length)) {
-      best = { id: rule.category_id, priority: rule.priority, length: key.length }
+    for (const word of expandKeyword(rule.keyword)) {
+      const key = normalize(word)
+      if (!key || !name.includes(key)) continue
+      if (!best || rule.priority > best.priority || (rule.priority === best.priority && key.length > best.length)) {
+        best = { id: rule.category_id, priority: rule.priority, length: key.length }
+      }
     }
   }
   return best?.id ?? null

@@ -3,8 +3,8 @@
 import { useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import {
-  Settings, Tag, Wand2, Download, User, LogOut,
-  Plus, Pencil, Trash2, Loader2, Target, X
+  Settings, Tag, Download, User, LogOut,
+  Plus, Pencil, Trash2, Loader2, Target
 } from 'lucide-react'
 import { formatKRW } from '@/lib/utils/format'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
@@ -17,11 +17,11 @@ import { Badge } from '@/components/ui/badge'
 import { PERSON_TYPES, PERSON_BG_CLASSES } from '@/lib/utils/constants'
 import { createCategory, updateCategory, deleteCategory } from '@/lib/actions/categories'
 import {
-  addMappingKeywords, deleteMappingRule,
+  saveCategoryKeywords,
   exportTransactionsCSV, exportBudgetCSV,
 } from '@/lib/actions/settings'
 import { logout } from '@/lib/actions/auth'
-import type { ExpenseCategory, CategoryMappingRule, Profile, PersonType } from '@/types'
+import type { ActionResult, ExpenseCategory, CategoryMappingRule, Profile, PersonType } from '@/types'
 
 interface Props {
   categories: ExpenseCategory[]
@@ -41,8 +41,7 @@ export function SettingsClient({
         <h1 className="text-xl font-bold text-foreground">설정</h1>
       </div>
 
-      <CategorySection categories={categories} />
-      <MappingRulesSection rules={mappingRules} categories={categories} />
+      <CategorySection categories={categories} rules={mappingRules} />
       <DataExportSection />
       <AccountSection profile={profile} />
     </div>
@@ -50,7 +49,8 @@ export function SettingsClient({
 }
 
 // ===== Category Management =====
-function CategorySection({ categories }: { categories: ExpenseCategory[] }) {
+function CategorySection({ categories, rules }: { categories: ExpenseCategory[]; rules: CategoryMappingRule[] }) {
+  const keywordsOf = (id: string) => rules.filter((r) => r.category_id === id).map((r) => r.keyword)
   const [showModal, setShowModal] = useState(false)
   const [editingCategory, setEditingCategory] = useState<ExpenseCategory | null>(null)
   const [isPending, startTransition] = useTransition()
@@ -107,7 +107,12 @@ function CategorySection({ categories }: { categories: ExpenseCategory[] }) {
                 className="flex items-center gap-3 py-2.5 px-3 rounded-xl hover:bg-muted/50 transition-colors group"
               >
                 <span className="text-xs text-muted-foreground w-5 text-right">{idx + 1}</span>
-                <span className="flex-1 text-sm font-medium">{cat.name}</span>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium">{cat.name}</p>
+                  {keywordsOf(cat.id).length > 0 && (
+                    <p className="text-xs text-muted-foreground mt-0.5">{keywordsOf(cat.id).join(', ')}</p>
+                  )}
+                </div>
                 {cat.budget_limit > 0 && (
                   <span className="flex items-center gap-1 text-xs text-warm-dark bg-warm-bg px-2 py-0.5 rounded-lg">
                     <Target className="h-3 w-3" />
@@ -117,15 +122,17 @@ function CategorySection({ categories }: { categories: ExpenseCategory[] }) {
                 <Badge className={PERSON_BG_CLASSES[cat.person_type as PersonType] || ''}>
                   {cat.person_type}
                 </Badge>
-                <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                <div className="flex gap-1 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity">
                   <button
                     onClick={() => handleEdit(cat)}
+                    aria-label={`${cat.name} 수정`}
                     className="h-7 w-7 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
                   >
                     <Pencil className="h-3.5 w-3.5" />
                   </button>
                   <button
                     onClick={() => handleDelete(cat)}
+                    aria-label={`${cat.name} 삭제`}
                     disabled={isPending}
                     className="h-7 w-7 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-error/10 hover:text-error transition-colors"
                   >
@@ -138,43 +145,34 @@ function CategorySection({ categories }: { categories: ExpenseCategory[] }) {
         )}
       </CardContent>
 
-      <CategoryModal
-        open={showModal}
-        onClose={() => setShowModal(false)}
-        editingCategory={editingCategory}
-      />
+      {showModal && (
+        <CategoryModal
+          onClose={() => setShowModal(false)}
+          editingCategory={editingCategory}
+          savedKeywords={editingCategory ? keywordsOf(editingCategory.id) : []}
+        />
+      )}
     </Card>
   )
 }
 
 function CategoryModal({
-  open,
   onClose,
   editingCategory,
+  savedKeywords,
 }: {
-  open: boolean
   onClose: () => void
   editingCategory: ExpenseCategory | null
+  savedKeywords: string[]
 }) {
-  const [name, setName] = useState('')
-  const [personType, setPersonType] = useState<PersonType>('공통')
-  const [budgetLimit, setBudgetLimit] = useState('')
-  const [isPending, startTransition] = useTransition()
-
-  // Reset form when modal opens
   const isEdit = !!editingCategory
-  if (open && isEdit && name === '' && personType === '공통' && budgetLimit === '') {
-    setName(editingCategory!.name)
-    setPersonType(editingCategory!.person_type as PersonType)
-    setBudgetLimit(editingCategory!.budget_limit > 0 ? editingCategory!.budget_limit.toLocaleString() : '')
-  }
-
-  function handleClose() {
-    setName('')
-    setPersonType('공통')
-    setBudgetLimit('')
-    onClose()
-  }
+  const [name, setName] = useState(editingCategory?.name ?? '')
+  const [personType, setPersonType] = useState<PersonType>(editingCategory?.person_type ?? '공통')
+  const [budgetLimit, setBudgetLimit] = useState(
+    editingCategory && editingCategory.budget_limit > 0 ? editingCategory.budget_limit.toLocaleString() : ''
+  )
+  const [keywords, setKeywords] = useState(savedKeywords.join(', '))
+  const [isPending, startTransition] = useTransition()
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -182,33 +180,36 @@ function CategoryModal({
 
     const limitNum = parseInt(budgetLimit.replace(/,/g, ''), 10) || 0
 
+    const category = { name: name.trim(), person_type: personType, budget_limit: limitNum }
+    const next = [...new Set(keywords.split(',').map((k) => k.trim()).filter(Boolean))]
+    const added = next.filter((k) => !savedKeywords.includes(k))
+    const removed = savedKeywords.filter((k) => !next.includes(k))
+
     startTransition(async () => {
-      let result
-      if (isEdit) {
-        result = await updateCategory(editingCategory!.id, {
-          name: name.trim(),
-          person_type: personType,
-          budget_limit: limitNum,
-        })
-      } else {
-        result = await createCategory({
-          name: name.trim(),
-          person_type: personType,
-          budget_limit: limitNum,
-        })
+      const result: ActionResult & { id?: string } = isEdit
+        ? await updateCategory(editingCategory!.id, category)
+        : await createCategory(category)
+      if (!result.success) {
+        toast.error(result.error || '처리 실패')
+        return
       }
 
-      if (result.success) {
-        toast.success(isEdit ? '카테고리가 수정되었습니다.' : '카테고리가 추가되었습니다.')
-        handleClose()
-      } else {
-        toast.error(result.error || '처리 실패')
+      const id = editingCategory?.id ?? result.id
+      if (id && (added.length > 0 || removed.length > 0)) {
+        const saved = await saveCategoryKeywords(id, added, removed)
+        if (!saved.success) {
+          toast.error(`카테고리는 저장했지만 키워드 저장에 실패했습니다. ${saved.error ?? ''}`)
+          onClose()
+          return
+        }
       }
+      toast.success(isEdit ? '카테고리가 수정되었습니다.' : '카테고리가 추가되었습니다.')
+      onClose()
     })
   }
 
   return (
-    <Modal open={open} onClose={handleClose} title={isEdit ? '카테고리 수정' : '카테고리 추가'}>
+    <Modal open onClose={onClose} title={isEdit ? '카테고리 수정' : '카테고리 추가'}>
       <form onSubmit={handleSubmit} className="space-y-4">
         <Input
           label="카테고리명"
@@ -238,8 +239,19 @@ function CategoryModal({
             월 {formatKRW(parseInt(budgetLimit.replace(/,/g, ''), 10))} 한도 설정. 리포트에서 초과 여부를 표시합니다.
           </p>
         )}
+        <div>
+          <Input
+            label="자동분류 키워드 (선택)"
+            value={keywords}
+            onChange={(e) => setKeywords(e.target.value)}
+            placeholder="예: 식당, 마트, 편의점"
+          />
+          <p className="text-xs text-muted-foreground mt-1.5">
+            카드 업로드 때 이 카테고리로 분류합니다. 편의점이라고만 적어도 CU, GS25를 알아보고, 특정 가게는 이름을 적으면 됩니다.
+          </p>
+        </div>
         <div className="flex justify-end gap-2 pt-2">
-          <Button type="button" variant="outline" onClick={handleClose}>취소</Button>
+          <Button type="button" variant="outline" onClick={onClose}>취소</Button>
           <Button type="submit" disabled={isPending}>
             {isPending && <Loader2 className="h-4 w-4 animate-spin" />}
             {isEdit ? '수정' : '추가'}
@@ -247,135 +259,6 @@ function CategoryModal({
         </div>
       </form>
     </Modal>
-  )
-}
-
-// ===== Mapping Rules =====
-function MappingRulesSection({
-  rules,
-  categories,
-}: {
-  rules: CategoryMappingRule[]
-  categories: ExpenseCategory[]
-}) {
-  const activeIds = new Set(categories.map((c) => c.id))
-  // 꺼진 카테고리라도 키워드가 남아 있으면 보여준다
-  const hidden = new Map(
-    rules.filter((r) => !activeIds.has(r.category_id)).map((r) => [r.category_id, `${r.category_name || '미지정'} (꺼짐)`])
-  )
-  const groups = [
-    ...categories.map((c) => ({ id: c.id, name: c.name })),
-    ...[...hidden].map(([id, name]) => ({ id, name })),
-  ]
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Wand2 className="h-4 w-4 text-accent" />
-          자동분류 규칙
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <p className="text-xs text-muted-foreground mb-2">
-          카드 가맹점 이름에 키워드가 있으면 그 카테고리로 분류합니다. 여러 개가 맞으면 더 긴 키워드를 따릅니다.
-        </p>
-        <div className="divide-y divide-border">
-          {groups.map((group) => (
-            <KeywordGroup
-              key={group.id}
-              categoryId={group.id}
-              name={group.name}
-              rules={rules.filter((r) => r.category_id === group.id)}
-            />
-          ))}
-        </div>
-      </CardContent>
-    </Card>
-  )
-}
-
-function KeywordGroup({
-  categoryId,
-  name,
-  rules,
-}: {
-  categoryId: string
-  name: string
-  rules: CategoryMappingRule[]
-}) {
-  const [text, setText] = useState('')
-  const [isPending, startTransition] = useTransition()
-
-  function add(value: string, onDone?: () => void) {
-    startTransition(async () => {
-      const result = await addMappingKeywords(categoryId, value)
-      if (!result.success) {
-        toast.error(result.error || '추가 실패')
-        return
-      }
-      onDone?.()
-      if (result.moved?.length) toast.success(`${result.moved.join(', ')}을(를) ${name}(으)로 옮겼습니다.`)
-    })
-  }
-
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    if (text.trim()) add(text, () => setText(''))
-  }
-
-  function handleDelete(rule: CategoryMappingRule) {
-    startTransition(async () => {
-      const result = await deleteMappingRule(rule.id)
-      if (result.success) {
-        toast.success(`'${rule.keyword}' 키워드를 지웠습니다.`, {
-          action: { label: '되돌리기', onClick: () => add(rule.keyword) },
-        })
-      } else {
-        toast.error(result.error || '삭제 실패')
-      }
-    })
-  }
-
-  return (
-    <div className="py-3 flex flex-col sm:flex-row gap-2 sm:gap-4">
-      <div className="sm:w-28 shrink-0 sm:pt-1">
-        <Badge className="bg-accent-bg text-accent-dark">{name}</Badge>
-      </div>
-      <div className="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
-        {rules.map((rule) => (
-          <span key={rule.id} className="inline-flex items-center max-w-full bg-muted rounded-lg pl-2.5 text-sm">
-            <span className="truncate">{rule.keyword}</span>
-            <button
-              type="button"
-              onClick={() => handleDelete(rule)}
-              disabled={isPending}
-              aria-label={`${rule.keyword} 키워드 삭제`}
-              className="h-8 w-7 shrink-0 flex items-center justify-center text-muted-foreground hover:text-error transition-colors"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          </span>
-        ))}
-        <form onSubmit={handleSubmit} className="inline-flex items-center gap-1">
-          <input
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="키워드 추가"
-            aria-label={`${name} 키워드 추가`}
-            className="h-8 w-36 rounded-lg border border-dashed border-border bg-transparent px-2.5 text-sm focus:outline-none focus:border-accent"
-          />
-          <button
-            type="submit"
-            disabled={isPending || !text.trim()}
-            aria-label={`${name}에 추가`}
-            className="h-8 w-8 rounded-lg flex items-center justify-center text-accent-dark hover:bg-accent-bg disabled:opacity-40 transition-colors"
-          >
-            {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-          </button>
-        </form>
-      </div>
-    </div>
   )
 }
 

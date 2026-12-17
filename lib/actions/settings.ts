@@ -25,6 +25,7 @@ export async function getMappingRules(): Promise<CategoryMappingRule[]> {
   const { data, error } = await supabase
     .from('category_mapping_rules')
     .select('*, expense_categories(name)')
+    .order('created_at', { ascending: true })
     .order('keyword', { ascending: true })
 
   if (error) {
@@ -38,53 +39,38 @@ export async function getMappingRules(): Promise<CategoryMappingRule[]> {
   }))
 }
 
-export async function deleteMappingRule(id: string): Promise<ActionResult> {
-  const supabase = await createClient()
-
-  const { error } = await supabase
-    .from('category_mapping_rules')
-    .delete()
-    .eq('id', id)
-
-  if (error) return { success: false, error: error.message }
-
-  revalidatePath('/settings')
-  revalidatePath('/card-upload')
-  return { success: true }
-}
-
-/** 카테고리에 키워드를 추가한다. 쉼표로 여러 개를 넣을 수 있고, 다른 카테고리에 있던 키워드는 옮겨온다 */
-export async function addMappingKeywords(
+/** 카테고리의 키워드를 저장한다. 다른 카테고리에 있던 키워드는 옮겨오고, removed는 이 카테고리에서 지운다 */
+export async function saveCategoryKeywords(
   categoryId: string,
-  text: string
-): Promise<ActionResult & { moved?: string[] }> {
+  keywords: string[],
+  removed: string[]
+): Promise<ActionResult> {
   const supabase = await createClient()
   const familyId = await getFamilyId()
   if (!familyId) return { success: false, error: '인증이 필요합니다.' }
 
-  const keywords = [...new Set(text.split(',').map((k) => k.trim()).filter(Boolean))]
-  if (keywords.length === 0) return { success: false, error: '키워드를 입력해주세요.' }
+  if (keywords.length > 0) {
+    const { error } = await supabase
+      .from('category_mapping_rules')
+      .upsert(
+        keywords.map((keyword) => ({ family_id: familyId, keyword, category_id: categoryId, priority: 10 })),
+        { onConflict: 'family_id,keyword' }
+      )
+    if (error) return { success: false, error: error.message }
+  }
 
-  const { data: existing, error: existingError } = await supabase
-    .from('category_mapping_rules')
-    .select('keyword, category_id')
-    .in('keyword', keywords)
-  if (existingError) return { success: false, error: existingError.message }
-
-  const { error } = await supabase
-    .from('category_mapping_rules')
-    .upsert(
-      keywords.map((keyword) => ({ family_id: familyId, keyword, category_id: categoryId, priority: 10 })),
-      { onConflict: 'family_id,keyword' }
-    )
-  if (error) return { success: false, error: error.message }
+  if (removed.length > 0) {
+    const { error } = await supabase
+      .from('category_mapping_rules')
+      .delete()
+      .eq('category_id', categoryId)
+      .in('keyword', removed)
+    if (error) return { success: false, error: error.message }
+  }
 
   revalidatePath('/settings')
   revalidatePath('/card-upload')
-  return {
-    success: true,
-    moved: (existing ?? []).filter((r) => r.category_id !== categoryId).map((r) => r.keyword),
-  }
+  return { success: true }
 }
 
 export async function exportTransactionsCSV(): Promise<{ success: boolean; csv?: string; error?: string }> {

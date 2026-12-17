@@ -31,7 +31,7 @@ export async function createCategory(data: {
   name: string
   person_type: PersonType
   budget_limit?: number
-}): Promise<ActionResult> {
+}): Promise<ActionResult & { id?: string }> {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { success: false, error: '인증이 필요합니다.' }
@@ -44,18 +44,18 @@ export async function createCategory(data: {
 
   if (!profile) return { success: false, error: '프로필을 찾을 수 없습니다.' }
 
-  const { error } = await supabase.from('expense_categories').insert({
+  const { data: created, error } = await supabase.from('expense_categories').insert({
     family_id: profile.family_id,
     name: data.name,
     person_type: data.person_type,
     budget_limit: data.budget_limit ?? 0,
-  })
+  }).select('id').single()
 
   if (error) return { success: false, error: error.message }
 
   revalidatePath('/settings')
   revalidatePath('/expenses')
-  return { success: true }
+  return { success: true, id: created.id }
 }
 
 export async function updateCategory(
@@ -91,6 +91,13 @@ export async function deleteCategory(id: string): Promise<ActionResult> {
     .eq('id', id)
 
   if (error) return { success: false, error: error.message }
+
+  // 꺼진 카테고리로 자동분류되지 않도록 키워드도 지운다
+  const { error: ruleError } = await supabase
+    .from('category_mapping_rules')
+    .delete()
+    .eq('category_id', id)
+  if (ruleError) return { success: false, error: ruleError.message }
 
   revalidatePath('/settings')
   revalidatePath('/expenses')
