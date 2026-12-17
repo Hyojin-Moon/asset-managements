@@ -53,46 +53,38 @@ export async function deleteMappingRule(id: string): Promise<ActionResult> {
   return { success: true }
 }
 
-export async function updateMappingRule(
-  id: string,
-  data: { keyword?: string; category_id?: string }
-): Promise<ActionResult> {
-  const supabase = await createClient()
-
-  const { error } = await supabase
-    .from('category_mapping_rules')
-    .update(data)
-    .eq('id', id)
-
-  if (error) return { success: false, error: error.message }
-
-  revalidatePath('/settings')
-  revalidatePath('/card-upload')
-  return { success: true }
-}
-
-export async function createMappingRule(data: {
-  keyword: string
-  category_id: string
-}): Promise<ActionResult> {
+/** 카테고리에 키워드를 추가한다. 쉼표로 여러 개를 넣을 수 있고, 다른 카테고리에 있던 키워드는 옮겨온다 */
+export async function addMappingKeywords(
+  categoryId: string,
+  text: string
+): Promise<ActionResult & { moved?: string[] }> {
   const supabase = await createClient()
   const familyId = await getFamilyId()
   if (!familyId) return { success: false, error: '인증이 필요합니다.' }
 
+  const keywords = [...new Set(text.split(',').map((k) => k.trim()).filter(Boolean))]
+  if (keywords.length === 0) return { success: false, error: '키워드를 입력해주세요.' }
+
+  const { data: existing, error: existingError } = await supabase
+    .from('category_mapping_rules')
+    .select('keyword, category_id')
+    .in('keyword', keywords)
+  if (existingError) return { success: false, error: existingError.message }
+
   const { error } = await supabase
     .from('category_mapping_rules')
-    .insert({
-      family_id: familyId,
-      keyword: data.keyword,
-      category_id: data.category_id,
-      priority: 10,
-    })
-
+    .upsert(
+      keywords.map((keyword) => ({ family_id: familyId, keyword, category_id: categoryId, priority: 10 })),
+      { onConflict: 'family_id,keyword' }
+    )
   if (error) return { success: false, error: error.message }
 
   revalidatePath('/settings')
   revalidatePath('/card-upload')
-  return { success: true }
+  return {
+    success: true,
+    moved: (existing ?? []).filter((r) => r.category_id !== categoryId).map((r) => r.keyword),
+  }
 }
 
 export async function exportTransactionsCSV(): Promise<{ success: boolean; csv?: string; error?: string }> {

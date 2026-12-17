@@ -4,7 +4,7 @@ import { useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import {
   Settings, Tag, Wand2, Download, User, LogOut,
-  Plus, Pencil, Trash2, Loader2, Target
+  Plus, Pencil, Trash2, Loader2, Target, X
 } from 'lucide-react'
 import { formatKRW } from '@/lib/utils/format'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
@@ -17,7 +17,7 @@ import { Badge } from '@/components/ui/badge'
 import { PERSON_TYPES, PERSON_BG_CLASSES } from '@/lib/utils/constants'
 import { createCategory, updateCategory, deleteCategory } from '@/lib/actions/categories'
 import {
-  createMappingRule, updateMappingRule, deleteMappingRule,
+  addMappingKeywords, deleteMappingRule,
   exportTransactionsCSV, exportBudgetCSV,
 } from '@/lib/actions/settings'
 import { logout } from '@/lib/actions/auth'
@@ -258,26 +258,15 @@ function MappingRulesSection({
   rules: CategoryMappingRule[]
   categories: ExpenseCategory[]
 }) {
-  const [showModal, setShowModal] = useState(false)
-  const [editingRule, setEditingRule] = useState<CategoryMappingRule | null>(null)
-  const [isPending, startTransition] = useTransition()
-
-  function handleEdit(rule: CategoryMappingRule) {
-    setEditingRule(rule)
-    setShowModal(true)
-  }
-
-  function handleDelete(rule: CategoryMappingRule) {
-    if (!confirm(`'${rule.keyword}' 규칙을 삭제하시겠습니까?`)) return
-    startTransition(async () => {
-      const result = await deleteMappingRule(rule.id)
-      if (result.success) {
-        toast.success('규칙이 삭제되었습니다.')
-      } else {
-        toast.error(result.error || '삭제 실패')
-      }
-    })
-  }
+  const activeIds = new Set(categories.map((c) => c.id))
+  // 꺼진 카테고리라도 키워드가 남아 있으면 보여준다
+  const hidden = new Map(
+    rules.filter((r) => !activeIds.has(r.category_id)).map((r) => [r.category_id, `${r.category_name || '미지정'} (꺼짐)`])
+  )
+  const groups = [
+    ...categories.map((c) => ({ id: c.id, name: c.name })),
+    ...[...hidden].map(([id, name]) => ({ id, name })),
+  ]
 
   return (
     <Card>
@@ -286,145 +275,107 @@ function MappingRulesSection({
           <Wand2 className="h-4 w-4 text-accent" />
           자동분류 규칙
         </CardTitle>
-        <Button size="sm" onClick={() => { setEditingRule(null); setShowModal(true) }}>
-          <Plus className="h-4 w-4" />
-          추가
-        </Button>
       </CardHeader>
       <CardContent>
-        {rules.length === 0 ? (
-          <EmptyState
-            icon={<Wand2 className="h-10 w-10" />}
-            title="자동분류 규칙이 없습니다"
-            description="카드 명세서 업로드 시 가맹점명을 자동으로 카테고리에 매핑합니다."
-            action={
-              <Button size="sm" onClick={() => setShowModal(true)}>
-                <Plus className="h-4 w-4" /> 규칙 추가
-              </Button>
-            }
-          />
-        ) : (
-          <div className="space-y-1">
-            {rules.map((rule) => (
-              <div
-                key={rule.id}
-                className="flex items-center gap-3 py-2.5 px-3 rounded-xl hover:bg-muted/50 transition-colors group"
-              >
-                <code className="text-sm bg-muted px-2 py-0.5 rounded-lg">{rule.keyword}</code>
-                <span className="text-muted-foreground text-sm">→</span>
-                <Badge className="bg-accent-bg text-accent-dark">{rule.category_name || '미지정'}</Badge>
-                <div className="ml-auto flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <button
-                    onClick={() => handleEdit(rule)}
-                    className="h-7 w-7 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    onClick={() => handleDelete(rule)}
-                    disabled={isPending}
-                    className="h-7 w-7 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-error/10 hover:text-error transition-colors"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+        <p className="text-xs text-muted-foreground mb-2">
+          카드 가맹점 이름에 키워드가 있으면 그 카테고리로 분류합니다. 여러 개가 맞으면 더 긴 키워드를 따릅니다.
+        </p>
+        <div className="divide-y divide-border">
+          {groups.map((group) => (
+            <KeywordGroup
+              key={group.id}
+              categoryId={group.id}
+              name={group.name}
+              rules={rules.filter((r) => r.category_id === group.id)}
+            />
+          ))}
+        </div>
       </CardContent>
-
-      <MappingRuleModal
-        open={showModal}
-        onClose={() => { setShowModal(false); setEditingRule(null) }}
-        categories={categories}
-        editingRule={editingRule}
-      />
     </Card>
   )
 }
 
-function MappingRuleModal({
-  open,
-  onClose,
-  categories,
-  editingRule,
+function KeywordGroup({
+  categoryId,
+  name,
+  rules,
 }: {
-  open: boolean
-  onClose: () => void
-  categories: ExpenseCategory[]
-  editingRule: CategoryMappingRule | null
+  categoryId: string
+  name: string
+  rules: CategoryMappingRule[]
 }) {
-  const [keyword, setKeyword] = useState('')
-  const [categoryId, setCategoryId] = useState('')
+  const [text, setText] = useState('')
   const [isPending, startTransition] = useTransition()
-  const isEdit = !!editingRule
 
-  // Reset form when modal opens with edit data
-  if (open && isEdit && keyword === '' && categoryId === '') {
-    setKeyword(editingRule!.keyword)
-    setCategoryId(editingRule!.category_id)
-  }
-
-  function handleClose() {
-    setKeyword('')
-    setCategoryId('')
-    onClose()
+  function add(value: string, onDone?: () => void) {
+    startTransition(async () => {
+      const result = await addMappingKeywords(categoryId, value)
+      if (!result.success) {
+        toast.error(result.error || '추가 실패')
+        return
+      }
+      onDone?.()
+      if (result.moved?.length) toast.success(`${result.moved.join(', ')}을(를) ${name}(으)로 옮겼습니다.`)
+    })
   }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!keyword.trim() || !categoryId) return
+    if (text.trim()) add(text, () => setText(''))
+  }
 
+  function handleDelete(rule: CategoryMappingRule) {
     startTransition(async () => {
-      let result
-      if (isEdit) {
-        result = await updateMappingRule(editingRule!.id, {
-          keyword: keyword.trim(),
-          category_id: categoryId,
-        })
-      } else {
-        result = await createMappingRule({
-          keyword: keyword.trim(),
-          category_id: categoryId,
-        })
-      }
-
+      const result = await deleteMappingRule(rule.id)
       if (result.success) {
-        toast.success(isEdit ? '규칙이 수정되었습니다.' : '규칙이 추가되었습니다.')
-        handleClose()
+        toast.success(`'${rule.keyword}' 키워드를 지웠습니다.`, {
+          action: { label: '되돌리기', onClick: () => add(rule.keyword) },
+        })
       } else {
-        toast.error(result.error || '처리 실패')
+        toast.error(result.error || '삭제 실패')
       }
     })
   }
 
   return (
-    <Modal open={open} onClose={handleClose} title={isEdit ? '자동분류 규칙 수정' : '자동분류 규칙 추가'}>
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <Input
-          label="키워드"
-          value={keyword}
-          onChange={(e) => setKeyword(e.target.value)}
-          placeholder="예: 배달의민족, 스타벅스"
-          required
-        />
-        <Select
-          label="카테고리"
-          value={categoryId}
-          onChange={(e) => setCategoryId(e.target.value)}
-          placeholder="카테고리 선택"
-          options={categories.map((c) => ({ value: c.id, label: c.name }))}
-        />
-        <div className="flex justify-end gap-2 pt-2">
-          <Button type="button" variant="outline" onClick={handleClose}>취소</Button>
-          <Button type="submit" disabled={isPending || !categoryId}>
-            {isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-            {isEdit ? '수정' : '추가'}
-          </Button>
-        </div>
-      </form>
-    </Modal>
+    <div className="py-3 flex flex-col sm:flex-row gap-2 sm:gap-4">
+      <div className="sm:w-28 shrink-0 sm:pt-1">
+        <Badge className="bg-accent-bg text-accent-dark">{name}</Badge>
+      </div>
+      <div className="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
+        {rules.map((rule) => (
+          <span key={rule.id} className="inline-flex items-center max-w-full bg-muted rounded-lg pl-2.5 text-sm">
+            <span className="truncate">{rule.keyword}</span>
+            <button
+              type="button"
+              onClick={() => handleDelete(rule)}
+              disabled={isPending}
+              aria-label={`${rule.keyword} 키워드 삭제`}
+              className="h-8 w-7 shrink-0 flex items-center justify-center text-muted-foreground hover:text-error transition-colors"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </span>
+        ))}
+        <form onSubmit={handleSubmit} className="inline-flex items-center gap-1">
+          <input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="키워드 추가"
+            aria-label={`${name} 키워드 추가`}
+            className="h-8 w-36 rounded-lg border border-dashed border-border bg-transparent px-2.5 text-sm focus:outline-none focus:border-accent"
+          />
+          <button
+            type="submit"
+            disabled={isPending || !text.trim()}
+            aria-label={`${name}에 추가`}
+            className="h-8 w-8 rounded-lg flex items-center justify-center text-accent-dark hover:bg-accent-bg disabled:opacity-40 transition-colors"
+          >
+            {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+          </button>
+        </form>
+      </div>
+    </div>
   )
 }
 
