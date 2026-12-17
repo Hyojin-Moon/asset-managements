@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
+import { monthlyLimit } from '@/lib/utils/category-limit'
 import { getMonthlyTotals } from './transactions'
 import { getBudgetItems } from './budget'
 import { getSavingsAccounts } from './savings'
@@ -107,7 +108,7 @@ export async function getMonthlyReport(month: string): Promise<MonthlyReportData
   const categories = categoriesRes.data ?? []
   const categoryBudgetStatus: CategoryBudgetStatus[] = categories.map((cat) => {
     const actual = actualByCategory[cat.id]?.amount ?? 0
-    const limit = cat.budget_limit
+    const limit = monthlyLimit(cat, expenseBudgets)
     return {
       category_id: cat.id,
       category_name: cat.name,

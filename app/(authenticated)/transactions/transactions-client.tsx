@@ -31,6 +31,8 @@ interface Props {
   categories: ExpenseCategory[]
   totalCount: number
   currentMonth: string
+  /** 카테고리 id별 그 달 한도 (0이면 한도 없음) */
+  limits: Record<string, number>
 }
 
 const VIEWS: { value: TransactionView; label: string }[] = [
@@ -41,7 +43,7 @@ const VIEWS: { value: TransactionView; label: string }[] = [
 
 const SELECT_CLASS = 'h-9 rounded-xl border-2 border-border bg-surface px-2 text-sm'
 
-export function TransactionsClient({ transactions, categories, totalCount, currentMonth }: Props) {
+export function TransactionsClient({ transactions, categories, totalCount, currentMonth, limits }: Props) {
   const router = useRouter()
   const [view, setView] = useState<TransactionView>('category')
   const [sort, setSort] = useState<TransactionSort>('date')
@@ -281,7 +283,8 @@ export function TransactionsClient({ transactions, categories, totalCount, curre
                     <GroupHeader
                       group={group}
                       view={view}
-                      share={view === 'category' && expense > 0 ? group.expense / expense : 0}
+                      // 걸러진 금액을 한도와 비교하면 틀리므로 필터가 없을 때만 보여준다
+                      limit={view === 'category' && !isFiltered ? limits[group.key] ?? 0 : 0}
                       open={isOpen(group.key)}
                       onToggle={() => toggleGroup(group.key)}
                       checkedCount={group.items.filter((tx) => selectedIds.has(tx.id)).length}
@@ -373,15 +376,16 @@ export function TransactionsClient({ transactions, categories, totalCount, curre
   )
 }
 
-function GroupHeader({ group, view, share, open, onToggle, checkedCount, onCheck }: {
+function GroupHeader({ group, view, limit, open, onToggle, checkedCount, onCheck }: {
   group: TransactionGroup
   view: TransactionView
-  share: number
+  limit: number
   open: boolean
   onToggle: () => void
   checkedCount: number
   onCheck: (checked: boolean) => void
 }) {
+  const isOver = limit > 0 && group.expense > limit
   const label = view === 'date' ? formatDate(new Date(`${group.key}T00:00:00`)) : group.label
   return (
     <div className={cn('flex items-center gap-3 px-4', view === 'date' && 'bg-muted/40')}>
@@ -401,15 +405,17 @@ function GroupHeader({ group, view, share, open, onToggle, checkedCount, onCheck
       >
         <span className={cn('truncate', view === 'date' ? 'text-xs font-semibold text-muted-foreground' : 'text-sm font-semibold')}>{label}</span>
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{group.items.length}건</span>
-        {share > 0 && (
-          <span className="hidden sm:flex items-center gap-2 ml-auto w-44 shrink-0">
-            <span className="h-1.5 flex-1 rounded-full bg-muted overflow-hidden">
-              <span className="block h-full rounded-full bg-primary-light" style={{ width: `${share * 100}%` }} />
+        {limit > 0 && (
+          <span className="hidden sm:flex items-center gap-3 ml-auto shrink-0">
+            <span className={cn('text-xs tabular-nums', isOver ? 'text-error font-medium' : 'text-muted-foreground')}>
+              {isOver ? `한도 ${formatKRW(group.expense - limit)} 초과` : `한도 ${formatKRW(limit)} 중 ${Math.floor((group.expense / limit) * 100)}%`}
             </span>
-            <span className="w-9 text-right text-xs text-muted-foreground tabular-nums">{Math.round(share * 100)}%</span>
+            <span className="h-1.5 w-28 rounded-full bg-muted overflow-hidden">
+              <span className={cn('block h-full rounded-full', isOver ? 'bg-error' : 'bg-accent')} style={{ width: `${Math.min((group.expense / limit) * 100, 100)}%` }} />
+            </span>
           </span>
         )}
-        <span className={cn('shrink-0 text-right tabular-nums sm:min-w-28', share > 0 ? 'ml-auto sm:ml-0' : 'ml-auto', view === 'date' ? 'text-xs' : 'text-sm font-bold')}>
+        <span className={cn('shrink-0 text-right tabular-nums sm:min-w-28', isOver && 'text-error', limit > 0 ? 'ml-auto sm:ml-0' : 'ml-auto', view === 'date' ? 'text-xs' : 'text-sm font-bold')}>
           {group.income > 0 && <span className="text-accent-dark">+{formatKRW(group.income)}</span>}
           {group.income > 0 && group.expense > 0 && ' '}
           {group.expense > 0 && <span>{formatKRW(group.expense)}</span>}
