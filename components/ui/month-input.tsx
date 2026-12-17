@@ -22,6 +22,8 @@ export function MonthInput({ id, label, value, onChange, required, placeholder =
     if (value) return parseInt(value.slice(0, 4), 10)
     return new Date().getFullYear()
   })
+  // 입력 중인 연도 (4자리가 되면 viewYear에 반영)
+  const [yearText, setYearText] = useState(String(viewYear))
   const containerRef = useRef<HTMLDivElement>(null)
 
   const selectedYear = value ? parseInt(value.slice(0, 4), 10) : null
@@ -38,6 +40,11 @@ export function MonthInput({ id, label, value, onChange, required, placeholder =
     document.addEventListener('mousedown', handleClick)
     return () => document.removeEventListener('mousedown', handleClick)
   }, [open])
+
+  function changeYear(year: number) {
+    setViewYear(year)
+    setYearText(String(year))
+  }
 
   function handleSelect(month: number) {
     const mm = String(month).padStart(2, '0')
@@ -63,7 +70,7 @@ export function MonthInput({ id, label, value, onChange, required, placeholder =
           id={id}
           onClick={() => {
             const nextOpen = !open
-            if (nextOpen && value) setViewYear(parseInt(value.slice(0, 4), 10))
+            if (nextOpen) changeYear(value ? parseInt(value.slice(0, 4), 10) : viewYear)
             setOpen(nextOpen)
           }}
           className={cn(
@@ -98,15 +105,35 @@ export function MonthInput({ id, label, value, onChange, required, placeholder =
             <div className="flex items-center justify-between mb-3">
               <button
                 type="button"
-                onClick={() => setViewYear(viewYear - 1)}
+                onClick={() => changeYear(viewYear - 1)}
+                aria-label="이전 연도"
                 className="h-8 w-8 rounded-lg flex items-center justify-center hover:bg-muted transition-colors"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
-              <span className="text-sm font-bold">{viewYear}년</span>
+              <label className="flex items-center gap-1 text-sm font-bold">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={yearText}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => {
+                    const text = e.target.value.replace(/[^0-9]/g, '')
+                    setYearText(text)
+                    if (text.length === 4 && Number(text) >= 1900) setViewYear(Number(text))
+                  }}
+                  onBlur={() => setYearText(String(viewYear))}
+                  onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }}
+                  aria-label="연도 입력"
+                  className="w-14 h-8 rounded-lg border-2 border-border bg-surface text-center focus:border-primary focus:outline-none"
+                />
+                년
+              </label>
               <button
                 type="button"
-                onClick={() => setViewYear(viewYear + 1)}
+                onClick={() => changeYear(viewYear + 1)}
+                aria-label="다음 연도"
                 className="h-8 w-8 rounded-lg flex items-center justify-center hover:bg-muted transition-colors"
               >
                 <ChevronRight className="h-4 w-4" />

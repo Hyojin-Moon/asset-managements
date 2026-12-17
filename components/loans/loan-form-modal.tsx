@@ -13,6 +13,12 @@ import { PERSON_TYPES, PERSON_EMOJI } from '@/lib/utils/constants'
 import { toast } from 'sonner'
 import type { BudgetItem, Loan, LoanInput, PersonType, RepaymentType } from '@/types'
 
+const TERM_YEARS = [1, 3, 5, 10, 20, 30, 40]
+
+function addYears(month: string, years: number): string {
+  return `${Number(month.slice(0, 4)) + years}${month.slice(4)}`
+}
+
 export function formatAmountInput(value: string): string {
   const raw = value.replace(/[^0-9]/g, '')
   return raw ? Number(raw).toLocaleString() : ''
@@ -94,6 +100,26 @@ export function LoanFormModal({ onClose, editLoan, budgetItems }: LoanFormModalP
             onChange={(e) => update({ payment_day: e.target.value })} />
           <MonthInput id="start_month" label="대출 시작월" value={form.start_month} onChange={(v) => update({ start_month: v })} required />
           <MonthInput id="maturity_month" label="만기월" value={form.maturity_month} onChange={(v) => update({ maturity_month: v })} required />
+        </div>
+        <div className="flex items-center gap-1.5 flex-wrap -mt-1">
+          <span className="text-xs text-muted-foreground mr-1">대출 기간</span>
+          {TERM_YEARS.map((years) => {
+            const maturity = addYears(form.start_month, years)
+            return (
+              <button
+                key={years}
+                type="button"
+                onClick={() => update({ maturity_month: maturity })}
+                className={`px-2.5 py-1 rounded-lg text-xs font-medium border-2 transition-colors ${
+                  form.maturity_month === maturity
+                    ? 'bg-primary-bg border-primary-light text-primary-dark'
+                    : 'bg-surface border-border text-muted-foreground hover:border-border-hover'
+                }`}
+              >
+                {years}년
+              </button>
+            )
+          })}
         </div>
         <Select id="repayment_type" label="상환 방식" value={form.repayment_type}
           options={(Object.keys(REPAYMENT_LABELS) as RepaymentType[]).map((v) => ({
