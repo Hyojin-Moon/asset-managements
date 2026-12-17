@@ -25,6 +25,7 @@ export function AssetFormModal({ onClose, editAsset, loans }: AssetFormModalProp
     name: editAsset?.name ?? '',
     kind: editAsset?.kind ?? ('home' as AssetKind),
     person_type: editAsset?.person_type ?? ('공통' as PersonType),
+    purchase_price: editAsset?.purchase_price ? editAsset.purchase_price.toLocaleString() : '',
     value: editAsset ? editAsset.value.toLocaleString() : '',
     description: editAsset?.description ?? '',
     loan_ids: editAsset ? loans.filter((l) => l.asset_id === editAsset.id).map((l) => l.id) : [],
@@ -34,11 +35,13 @@ export function AssetFormModal({ onClose, editAsset, loans }: AssetFormModalProp
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setPending(true)
+    const purchasePrice = parseAmountInput(form.purchase_price)
     const result = await saveAsset(editAsset?.id ?? null, {
       name: form.name,
       kind: form.kind,
       person_type: form.person_type,
-      value: parseAmountInput(form.value),
+      purchase_price: purchasePrice || null,
+      value: form.value ? parseAmountInput(form.value) : purchasePrice,
       description: form.description || null,
       loan_ids: form.loan_ids,
     })
@@ -64,8 +67,18 @@ export function AssetFormModal({ onClose, editAsset, loans }: AssetFormModalProp
             options={PERSON_TYPES.map((p) => ({ value: p, label: `${PERSON_EMOJI[p]} ${p}` }))}
             onChange={(e) => update({ person_type: e.target.value as PersonType })} />
         </div>
-        <Input id="asset_value" label="현재 시세 (원)" inputMode="numeric" placeholder="0" value={form.value}
-          onChange={(e) => update({ value: formatAmountInput(e.target.value) })} required />
+        <div className="grid grid-cols-2 gap-3">
+          <Input id="asset_purchase_price" label="매입가 (원)" inputMode="numeric" placeholder="0" value={form.purchase_price}
+            onChange={(e) => {
+              const amount = formatAmountInput(e.target.value)
+              // 시세를 따로 고치지 않았으면 매입가와 함께 맞춘다
+              update(form.value === form.purchase_price
+                ? { purchase_price: amount, value: amount }
+                : { purchase_price: amount })
+            }} />
+          <Input id="asset_value" label="현재 시세 (원)" inputMode="numeric" placeholder="매입가와 동일" value={form.value}
+            onChange={(e) => update({ value: formatAmountInput(e.target.value) })} />
+        </div>
         {loans.length > 0 && (
           <fieldset>
             <legend className="text-sm font-medium text-foreground/80 mb-1.5">이 자산의 대출 (선택)</legend>

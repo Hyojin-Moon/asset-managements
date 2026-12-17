@@ -42,6 +42,14 @@ export function AssetCard({ asset, linkedLoans, onEdit }: AssetCardProps) {
             시세 <strong className="text-foreground">{formatKRW(asset.value)}</strong> · {asset.valued_on} 기준
             {asset.description && ` · ${asset.description}`}
           </p>
+          {asset.purchase_price && (
+            <p className="text-xs text-muted-foreground mt-0.5">
+              매입가 {formatKRW(asset.purchase_price)}
+              {asset.value !== asset.purchase_price && (
+                <span className="font-medium text-foreground"> · {asset.value > asset.purchase_price && '+'}{formatKRW(asset.value - asset.purchase_price)}</span>
+              )}
+            </p>
+          )}
         </div>
         <div className="flex gap-1 shrink-0">
           <button onClick={onEdit} aria-label={`${asset.name} 수정`} className="h-8 w-8 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors">

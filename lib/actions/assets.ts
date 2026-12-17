@@ -22,7 +22,7 @@ export async function getAssets(): Promise<Asset[]> {
 
 export async function saveAsset(id: string | null, data: AssetInput): Promise<ActionResult> {
   if (!data.name.trim()) return { success: false, error: '자산명을 입력해주세요.' }
-  if (!(data.value > 0)) return { success: false, error: '시세를 올바르게 입력해주세요.' }
+  if (!(data.value > 0)) return { success: false, error: '매입가나 현재 시세를 입력해주세요.' }
 
   const supabase = await createClient()
   const { error } = await supabase.rpc('save_asset', {
@@ -34,6 +34,7 @@ export async function saveAsset(id: string | null, data: AssetInput): Promise<Ac
     p_date: todayKST(),
     p_description: data.description,
     p_loan_ids: data.loan_ids,
+    p_purchase_price: data.purchase_price,
   })
   if (error) return { success: false, error: error.message }
 

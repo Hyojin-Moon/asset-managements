@@ -342,6 +342,7 @@ export interface Asset {
   name: string
   kind: AssetKind
   person_type: PersonType
+  purchase_price?: number | null
   value: number
   valued_on: string
   description?: string | null
@@ -360,6 +361,7 @@ export interface AssetInput {
   name: string
   kind: AssetKind
   person_type: PersonType
+  purchase_price: number | null
   value: number
   description: string | null
   loan_ids: string[]
