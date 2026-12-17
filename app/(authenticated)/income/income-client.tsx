@@ -1,26 +1,20 @@
 'use client'
 
 import { useState } from 'react'
-import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
-import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy, arrayMove } from '@dnd-kit/sortable'
-import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
 import { Header } from '@/components/layout/header'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
 import { BudgetFormModal } from '@/components/budget/budget-form-modal'
 import { BudgetSortSelect, useBudgetSort } from '@/components/budget/budget-sort-select'
+import { BudgetSections } from '@/components/budget/budget-sections'
 import { DeleteConfirmModal } from '@/components/budget/delete-confirm-modal'
-import { RecurrenceBadge, MonthlyEquivalent, BudgetTotalBreakdown, budgetTotalLabel } from '@/components/budget/recurrence-info'
-import { SortableTableRow, SortableMobileCard } from '@/components/budget/sortable-budget-row'
 import { Modal } from '@/components/ui/modal'
-import { formatKRW } from '@/lib/utils/format'
-import { isDueInMonth, summarizeBudget } from '@/lib/utils/recurrence'
+import { isDueInMonth } from '@/lib/utils/recurrence'
 import { sortBudgetItems } from '@/lib/utils/sort'
 import { PERSON_EMOJI } from '@/lib/utils/constants'
 import { generateBudgetTransactions, checkDuplicateBudgetTransactions, updateBudgetItemOrder } from '@/lib/actions/budget'
-import { Plus, Pencil, Trash2, TrendingUp, Zap } from 'lucide-react'
+import { Plus, TrendingUp, Zap } from 'lucide-react'
 import { toast } from 'sonner'
 import type { BudgetItem, PersonType } from '@/types'
 
@@ -41,19 +35,12 @@ export function IncomeClient({ items: initialItems }: { items: BudgetItem[] }) {
 
   const currentMonth = new Date().toISOString().slice(0, 7)
 
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
-  )
-
   const sort = useBudgetSort()
-  const canDrag = sort === 'manual'
   const filtered = sortBudgetItems(
     activeTab === '전체' ? items : items.filter((i) => i.person_type === activeTab),
     sort
   )
 
-  const summary = summarizeBudget(filtered)
   const selectedInView = filtered.filter((i) => selected.has(i.id))
 
   function toggleSelect(id: string) {
@@ -65,15 +52,14 @@ export function IncomeClient({ items: initialItems }: { items: BudgetItem[] }) {
     })
   }
 
-  function toggleAll() {
-    const allFilteredIds = filtered.map((i) => i.id)
-    const allSelected = allFilteredIds.every((id) => selected.has(id))
+  function toggleAll(ids: string[]) {
+    const allSelected = ids.every((id) => selected.has(id))
     setSelected((prev) => {
       const next = new Set(prev)
       if (allSelected) {
-        allFilteredIds.forEach((id) => next.delete(id))
+        ids.forEach((id) => next.delete(id))
       } else {
-        allFilteredIds.forEach((id) => next.add(id))
+        ids.forEach((id) => next.add(id))
       }
       return next
     })
@@ -138,16 +124,7 @@ export function IncomeClient({ items: initialItems }: { items: BudgetItem[] }) {
     await executeGenerate(dupConfirm.newIds)
   }
 
-  async function handleDragEnd(event: DragEndEvent) {
-    const { active, over } = event
-    if (!canDrag || !over || active.id === over.id) return
-
-    const oldIndex = filtered.findIndex((i) => i.id === active.id)
-    const newIndex = filtered.findIndex((i) => i.id === over.id)
-    if (oldIndex === -1 || newIndex === -1) return
-
-    const reordered = arrayMove(filtered, oldIndex, newIndex)
-
+  async function handleReorder(reordered: BudgetItem[]) {
     // 낙관적 업데이트: 전체 items 배열에서도 순서 반영
     const orderMap = new Map(reordered.map((item, idx) => [item.id, idx]))
     setItems((prev) =>
@@ -219,154 +196,17 @@ export function IncomeClient({ items: initialItems }: { items: BudgetItem[] }) {
           />
         </Card>
       ) : (
-        <Card>
-          {/* Desktop table */}
-          <div className="hidden sm:block overflow-x-auto">
-            <DndContext
-              id="income-dnd-desktop"
-              sensors={sensors}
-              collisionDetection={closestCenter}
-              onDragEnd={handleDragEnd}
-              modifiers={[restrictToVerticalAxis]}
-            >
-              <SortableContext items={filtered.map((i) => i.id)} strategy={verticalListSortingStrategy}>
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b-2 border-border text-muted-foreground">
-                      <th className="w-8" />
-                      <th className="py-3 px-3 w-10">
-                        <input
-                          type="checkbox"
-                          checked={filtered.length > 0 && filtered.every((i) => selected.has(i.id))}
-                          onChange={toggleAll}
-                          className="h-4 w-4 rounded accent-primary"
-                        />
-                      </th>
-                      <th className="text-left py-3 px-3 font-medium">인물</th>
-                      <th className="text-left py-3 px-3 font-medium">항목명</th>
-                      <th className="text-right py-3 px-3 font-medium">금액</th>
-                      <th className="text-left py-3 px-3 font-medium">시작월</th>
-                      <th className="text-left py-3 px-3 font-medium">종료월</th>
-                      <th className="text-right py-3 px-3 font-medium">관리</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filtered.map((item) => (
-                      <SortableTableRow key={item.id} id={item.id} disabled={!canDrag}>
-                        <td className="py-3 px-3">
-                          <input
-                            type="checkbox"
-                            checked={selected.has(item.id)}
-                            onChange={() => toggleSelect(item.id)}
-                            className="h-4 w-4 rounded accent-primary"
-                          />
-                        </td>
-                        <td className="py-3 px-3">
-                          <Badge variant="person">
-                            {PERSON_EMOJI[item.person_type]} {item.person_type}
-                          </Badge>
-                        </td>
-                        <td className="py-3 px-3 font-medium">
-                          <div className="flex items-center gap-2">
-                            <span>{item.name}</span>
-                            <RecurrenceBadge item={item} />
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 text-right font-semibold text-accent-dark">
-                          {formatKRW(item.amount)}
-                          <MonthlyEquivalent item={item} />
-                        </td>
-                        <td className="py-3 px-3 text-muted-foreground">{item.effective_from.slice(0, 7)}</td>
-                        <td className="py-3 px-3 text-muted-foreground">{item.effective_until?.slice(0, 7) || '-'}</td>
-                        <td className="py-3 px-3 text-right">
-                          <div className="flex gap-1 justify-end">
-                            <button
-                              onClick={() => { setEditItem(item); setFormOpen(true) }}
-                              className="h-8 w-8 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              onClick={() => setDeleteItem({ id: item.id, name: item.name })}
-                              className="h-8 w-8 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-error/10 hover:text-error transition-colors"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </SortableTableRow>
-                    ))}
-                  </tbody>
-                  <tfoot>
-                    <tr className="border-t-2 border-border">
-                      <td colSpan={2} />
-                      <td colSpan={2} className="py-3 px-3 font-semibold align-top">{budgetTotalLabel(summary)}</td>
-                      <td colSpan={4} className="py-3 px-3 font-bold text-accent-dark">
-                        {formatKRW(summary.average)}
-                        <BudgetTotalBreakdown summary={summary} />
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </SortableContext>
-            </DndContext>
-          </div>
-
-          {/* Mobile cards */}
-          <div className="sm:hidden space-y-3">
-            <DndContext
-              id="income-dnd-mobile"
-              sensors={sensors}
-              collisionDetection={closestCenter}
-              onDragEnd={handleDragEnd}
-              modifiers={[restrictToVerticalAxis]}
-            >
-              <SortableContext items={filtered.map((i) => i.id)} strategy={verticalListSortingStrategy}>
-                {filtered.map((item) => (
-                  <SortableMobileCard key={item.id} id={item.id} disabled={!canDrag} className="flex items-center gap-2 p-3 rounded-xl bg-muted/50">
-                    <input
-                      type="checkbox"
-                      checked={selected.has(item.id)}
-                      onChange={() => toggleSelect(item.id)}
-                      className="h-4 w-4 rounded accent-primary shrink-0"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <Badge variant="person" className="text-[10px]">
-                          {PERSON_EMOJI[item.person_type]} {item.person_type}
-                        </Badge>
-                        <span className="font-medium text-sm truncate">{item.name}</span>
-                        <RecurrenceBadge item={item} />
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        {item.effective_from.slice(0, 7)} ~ {item.effective_until?.slice(0, 7) || '무기한'}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <div className="font-semibold text-sm text-right text-accent-dark">
-                        {formatKRW(item.amount)}
-                        <MonthlyEquivalent item={item} />
-                      </div>
-                      <button
-                        onClick={() => { setEditItem(item); setFormOpen(true) }}
-                        className="h-8 w-8 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted transition-colors"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </SortableMobileCard>
-                ))}
-              </SortableContext>
-            </DndContext>
-            <div className="flex justify-between items-start gap-3 pt-3 border-t-2 border-border px-3">
-              <span className="font-semibold text-sm shrink-0">{budgetTotalLabel(summary)}</span>
-              <div className="font-bold text-right text-accent-dark">
-                {formatKRW(summary.average)}
-                <BudgetTotalBreakdown summary={summary} />
-              </div>
-            </div>
-          </div>
-        </Card>
+        <BudgetSections
+          items={filtered}
+          amountClassName="text-accent-dark"
+          canDrag={sort === 'manual'}
+          selected={selected}
+          onToggle={toggleSelect}
+          onToggleAll={toggleAll}
+          onReorder={handleReorder}
+          onEdit={(item) => { setEditItem(item); setFormOpen(true) }}
+          onDelete={(item) => setDeleteItem({ id: item.id, name: item.name })}
+        />
       )}
 
       {/* Modals */}

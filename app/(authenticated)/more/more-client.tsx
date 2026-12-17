@@ -16,7 +16,7 @@ const MORE_ITEMS = [
   { label: '수입 관리', href: '/income', icon: TrendingUp, color: 'text-income' },
   { label: '지출 관리', href: '/expenses', icon: TrendingDown, color: 'text-expense' },
   { label: '카드 업로드', href: '/card-upload', icon: Upload, color: 'text-secondary' },
-  { label: '저축', href: '/savings', icon: PiggyBank, color: 'text-savings' },
+  { label: '저축 · 대출', href: '/savings', icon: PiggyBank, color: 'text-savings' },
   { label: '설정', href: '/settings', icon: Settings, color: 'text-muted-foreground' },
 ] as const
 

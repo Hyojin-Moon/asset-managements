@@ -15,18 +15,10 @@ export function isDueInMonth(item: Schedule, month: string): boolean {
 }
 
 /** 월 평균 합계: 연간 항목은 12로 나눠 포함하고, 일회성은 제외 */
-export function summarizeBudget(items: Pick<BudgetItem, 'recurrence' | 'amount'>[]) {
-  const sums = { monthly: 0, yearly: 0, one_time: 0 }
-  for (const item of items) sums[item.recurrence] += item.amount
-
-  const yearlyPerMonth = Math.round(sums.yearly / 12)
-  return {
-    monthly: sums.monthly,
-    yearly: sums.yearly,
-    yearlyPerMonth,
-    oneTime: sums.one_time,
-    average: sums.monthly + yearlyPerMonth,
-  }
+export function averageMonthly(items: Pick<BudgetItem, 'recurrence' | 'amount'>[]): number {
+  const sum = (type: BudgetItem['recurrence']) =>
+    items.filter((i) => i.recurrence === type).reduce((s, i) => s + i.amount, 0)
+  return sum('monthly') + Math.round(sum('yearly') / 12)
 }
 
 export function recurrenceLabel(item: Pick<BudgetItem, 'recurrence' | 'effective_from'>): string {

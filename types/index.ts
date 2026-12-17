@@ -284,3 +284,50 @@ export interface CreateSavingsTransactionInput {
   description?: string
   transaction_date: string
 }
+
+// ===== 대출 =====
+export type RepaymentType = 'equal_payment' | 'equal_principal' | 'bullet'
+
+export interface Loan {
+  id: string
+  family_id: string
+  name: string
+  person_type: PersonType
+  principal_amount: number
+  current_balance: number
+  interest_rate: number
+  repayment_type: RepaymentType
+  start_month: string
+  maturity_month: string
+  grace_months: number
+  payment_day?: number | null
+  budget_item_id?: string | null
+  description?: string | null
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface LoanPayment {
+  id: string
+  loan_id: string
+  principal: number
+  interest: number
+  payment_date: string
+  memo?: string | null
+}
+
+export interface LoanInput {
+  name: string
+  person_type: PersonType
+  principal_amount: number
+  current_balance: number
+  interest_rate: number
+  repayment_type: RepaymentType
+  start_month: string // YYYY-MM
+  maturity_month: string // YYYY-MM
+  grace_months: number
+  payment_day: number | null
+  budget_item_id: string | null
+  description: string | null
+}
