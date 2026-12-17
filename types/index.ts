@@ -173,11 +173,17 @@ export interface CategoryBudgetStatus {
   usage_percent: number
 }
 
-export interface MonthlySavingsData {
+export interface AssetFlowData {
+  savings: number
+  principal: number
+  interest: number
+}
+
+export interface ReportAssetData {
   accounts: SavingsAccount[]
-  monthlyDeposits: number
-  totalBalance: number
-  totalTarget: number
+  assets: Asset[]
+  loans: Loan[]
+  flow: AssetFlowData
 }
 
 export interface MonthlyReportDetail {
@@ -204,7 +210,7 @@ export interface MonthlyReportData {
   plannedExpense: number
   dailyExpenses: { date: string; amount: number }[]
   categoryBudgetStatus: CategoryBudgetStatus[]
-  savings: MonthlySavingsData
+  assetData: ReportAssetData
   incomeDetails: MonthlyReportDetail[]
   expenseDetails: MonthlyReportDetail[]
 }
@@ -223,7 +229,7 @@ export interface QuarterlyReportData {
   totalIncome: number
   totalExpense: number
   balance: number
-  savings: MonthlySavingsData
+  assetData: ReportAssetData
 }
 
 export interface YearlyReportData {
@@ -241,7 +247,7 @@ export interface YearlyReportData {
   savingsRate: number
   byCategory: Record<string, number>
   byPerson: Record<string, { income: number; expense: number }>
-  savings: MonthlySavingsData
+  assetData: ReportAssetData
 }
 
 // ===== Form Input Types =====

@@ -3,11 +3,11 @@ import { getBudgetItems } from '@/lib/actions/budget'
 import { getSavingsAccounts } from '@/lib/actions/savings'
 import { getAssets } from '@/lib/actions/assets'
 import { getLoans } from '@/lib/actions/loans'
+import { todayKST } from '@/lib/utils/loan'
 import { DashboardClient } from './dashboard-client'
 
 export default async function DashboardPage() {
-  const now = new Date()
-  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  const currentMonth = todayKST().slice(0, 7)
 
   const [totals, recentTx, incomeItems, expenseItems, savingsAccounts, assets, loans] = await Promise.all([
     getMonthlyTotals(currentMonth),

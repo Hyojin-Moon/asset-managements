@@ -21,6 +21,7 @@ import {
 } from '@/lib/actions/savings'
 import { AssetCard } from '@/components/assets/asset-card'
 import { AssetFormModal } from '@/components/assets/asset-form-modal'
+import { AssetFlow } from '@/components/assets/asset-flow'
 import { AssetSummary } from '@/components/assets/asset-summary'
 import { LoanCard } from '@/components/loans/loan-card'
 import { LoanFormModal } from '@/components/loans/loan-form-modal'
@@ -125,11 +126,7 @@ export function SavingsClient({ initialAccounts, loans, assets, flow, expenseIte
       {/* 자산·대출 요약 */}
       <div className="mb-6">
         <AssetSummary accounts={accounts} assets={assets} loans={loans} />
-        <div className="grid grid-cols-3 gap-3 mt-3 rounded-2xl border-2 border-warm-light bg-warm-bg px-5 py-3">
-          <SummaryItem label="이번 달 저축" amount={flow.savings} />
-          <SummaryItem label="이번 달 원금 상환" amount={flow.principal} />
-          <SummaryItem label="이번 달 이자" amount={flow.interest} />
-        </div>
+        <div className="mt-3"><AssetFlow flow={flow} period="이번 달" /></div>
       </div>
 
       {/* Tabs */}
@@ -427,15 +424,6 @@ function SectionTitle({ title, count, amount }: { title: string; count: number; 
         {title} <span className="text-xs font-normal text-muted-foreground">{count}건</span>
       </h2>
       <span className="text-sm font-semibold">{formatKRW(amount)}</span>
-    </div>
-  )
-}
-
-function SummaryItem({ label, amount }: { label: string; amount: number }) {
-  return (
-    <div>
-      <p className="text-xs text-warm-dark/70">{label}</p>
-      <p className="text-sm font-semibold text-warm-dark">{formatKRW(amount)}</p>
     </div>
   )
 }

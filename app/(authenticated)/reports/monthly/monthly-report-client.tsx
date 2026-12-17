@@ -8,12 +8,13 @@ import { Badge } from '@/components/ui/badge'
 import { Modal } from '@/components/ui/modal'
 import { AppPieChart } from '@/components/charts/pie-chart'
 import { AppLineChart } from '@/components/charts/line-chart'
+import { ReportAssetSection } from '@/components/reports/asset-section'
 import { formatKRW, formatPercent } from '@/lib/utils/format'
 import { addMonths, formatDate, subMonths } from '@/lib/utils/date'
 import { CHART_COLORS, PERSON_EMOJI } from '@/lib/utils/constants'
 import { getMonthlyReport } from '@/lib/actions/reports'
 import { TrendingUp, TrendingDown, Wallet, PiggyBank, CheckCircle, AlertTriangle, XCircle } from 'lucide-react'
-import type { MonthlyReportData, MonthlyReportDetail, PersonType, TransactionType } from '@/types'
+import type { MonthlyReportData, MonthlyReportDetail, TransactionType } from '@/types'
 
 const PERSON_PIE_COLORS = ['#FF85A2', '#7EB8E4', '#FFB07A', '#7ED4BC']
 
@@ -81,12 +82,6 @@ export function MonthlyReportClient({ initialData }: Props) {
 
   const hasData = data.totalIncome > 0 || data.totalExpense > 0
 
-  // Savings
-  const { savings } = data
-  const savingsProgressPercent = savings.totalTarget > 0
-    ? (savings.totalBalance / savings.totalTarget) * 100
-    : 0
-
   return (
     <div className={`space-y-6 ${isPending ? 'opacity-60 pointer-events-none' : ''}`}>
       <Header
@@ -130,13 +125,13 @@ export function MonthlyReportClient({ initialData }: Props) {
         />
         <SummaryCard
           label="이달 저축"
-          amount={savings.monthlyDeposits}
+          amount={data.assetData.flow.savings}
           icon={<PiggyBank className="h-5 w-5" />}
           color="savings"
         />
       </div>
 
-      {!hasData && savings.accounts.length === 0 ? (
+      {!hasData && data.assetData.accounts.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-16">
             <span className="text-4xl mb-3">📊</span>
@@ -201,67 +196,7 @@ export function MonthlyReportClient({ initialData }: Props) {
             </Card>
           )}
 
-          {/* Savings Summary */}
-          {savings.accounts.length > 0 && (
-            <Card>
-              <CardHeader>
-                <CardTitle>저축 현황</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {/* Total savings progress */}
-                {savings.totalTarget > 0 && (
-                  <div className="space-y-2">
-                    <div className="flex justify-between text-sm">
-                      <span className="text-muted-foreground">전체 목표 달성률</span>
-                      <span className="font-semibold">{savingsProgressPercent.toFixed(1)}%</span>
-                    </div>
-                    <div className="h-3 bg-muted rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-gradient-to-r from-warm to-warm-dark rounded-full transition-all duration-500"
-                        style={{ width: `${Math.min(savingsProgressPercent, 100)}%` }}
-                      />
-                    </div>
-                    <div className="flex justify-between text-xs text-muted-foreground">
-                      <span>{formatKRW(savings.totalBalance)}</span>
-                      <span>목표: {formatKRW(savings.totalTarget)}</span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Per-account breakdown */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
-                  {savings.accounts.map((account) => {
-                    const pct = account.target_amount > 0
-                      ? (account.current_balance / account.target_amount) * 100
-                      : 0
-                    return (
-                      <div key={account.id} className="rounded-xl border-2 border-border p-3 space-y-2">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-sm">{PERSON_EMOJI[account.person_type as PersonType]}</span>
-                            <span className="text-sm font-medium">{account.name}</span>
-                          </div>
-                          <span className="text-xs text-muted-foreground">{account.person_type}</span>
-                        </div>
-                        <div className="h-1.5 bg-muted rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-warm rounded-full transition-all"
-                            style={{ width: `${Math.min(pct, 100)}%` }}
-                          />
-                        </div>
-                        <div className="flex justify-between text-xs">
-                          <span className="text-warm-dark font-medium">{formatKRW(account.current_balance)}</span>
-                          {account.target_amount > 0 && (
-                            <span className="text-muted-foreground">{pct.toFixed(0)}%</span>
-                          )}
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              </CardContent>
-            </Card>
-          )}
+          <ReportAssetSection data={data.assetData} period="이달" />
 
           {/* Plan vs Actual */}
           {planned > 0 && (

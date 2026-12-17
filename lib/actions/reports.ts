@@ -3,7 +3,43 @@
 import { createClient } from '@/lib/supabase/server'
 import { getMonthlyTotals } from './transactions'
 import { getBudgetItems } from './budget'
-import type { MonthlyReportData, QuarterlyReportData, YearlyReportData, CategoryBudgetStatus, MonthlySavingsData, MonthlyReportDetail, TransactionType } from '@/types'
+import { getSavingsAccounts } from './savings'
+import { getAssets } from './assets'
+import { getLoans } from './loans'
+import type { MonthlyReportData, QuarterlyReportData, YearlyReportData, CategoryBudgetStatus, ReportAssetData, MonthlyReportDetail, TransactionType } from '@/types'
+
+/** 기간의 저축·상환 합계와 현재 자산 현황 */
+async function getReportAssets(start: string, end: string): Promise<{ assetData: ReportAssetData; savingsByMonth: Record<string, number> }> {
+  const supabase = await createClient()
+  const [accounts, assets, loans, savingsTx, payments] = await Promise.all([
+    getSavingsAccounts(),
+    getAssets(),
+    getLoans(),
+    supabase.from('savings_transactions').select('amount, transaction_date').gte('transaction_date', start).lte('transaction_date', end),
+    supabase.from('loan_payments').select('principal, interest').gte('payment_date', start).lte('payment_date', end),
+  ])
+
+  const savingsByMonth: Record<string, number> = {}
+  for (const tx of savingsTx.data ?? []) {
+    const month = tx.transaction_date.slice(0, 7)
+    savingsByMonth[month] = (savingsByMonth[month] ?? 0) + tx.amount
+  }
+  const paid = payments.data ?? []
+
+  return {
+    savingsByMonth,
+    assetData: {
+      accounts,
+      assets,
+      loans,
+      flow: {
+        savings: Object.values(savingsByMonth).reduce((sum, amount) => sum + amount, 0),
+        principal: paid.reduce((sum, p) => sum + p.principal, 0),
+        interest: paid.reduce((sum, p) => sum + p.interest, 0),
+      },
+    },
+  }
+}
 
 export async function getMonthlyReport(month: string): Promise<MonthlyReportData> {
   const supabase = await createClient()
@@ -18,7 +54,7 @@ export async function getMonthlyReport(month: string): Promise<MonthlyReportData
   const end = `${y}-${String(m).padStart(2, '0')}-${String(endDate.getDate()).padStart(2, '0')}`
 
   // Fetch all data in parallel
-  const [current, prev, expenseBudgets, incomeBudgets, prevIncomeBudgets, prevExpenseBudgets, categoriesRes, savingsAccountsRes, savingsTxRes, transactionsRes] = await Promise.all([
+  const [current, prev, expenseBudgets, incomeBudgets, prevIncomeBudgets, prevExpenseBudgets, categoriesRes, { assetData }, transactionsRes] = await Promise.all([
     getMonthlyTotals(month),
     getMonthlyTotals(prevMonth),
     getBudgetItems({ type: 'expense', month }),
@@ -30,15 +66,7 @@ export async function getMonthlyReport(month: string): Promise<MonthlyReportData
       .select('id, name, budget_limit')
       .eq('is_active', true)
       .gt('budget_limit', 0),
-    supabase
-      .from('savings_accounts')
-      .select('*')
-      .eq('is_active', true),
-    supabase
-      .from('savings_transactions')
-      .select('amount')
-      .gte('transaction_date', start)
-      .lte('transaction_date', end),
+    getReportAssets(start, end),
     supabase
       .from('transactions')
       .select('id, type, person_type, category_id, description, amount, transaction_date, memo, expense_categories(name)')
@@ -89,16 +117,6 @@ export async function getMonthlyReport(month: string): Promise<MonthlyReportData
       usage_percent: limit > 0 ? (actual / limit) * 100 : 0,
     }
   })
-
-  // Savings data
-  const savingsAccounts = savingsAccountsRes.data ?? []
-  const monthlyDeposits = (savingsTxRes.data ?? []).reduce((s, t) => s + t.amount, 0)
-  const savings: MonthlySavingsData = {
-    accounts: savingsAccounts,
-    monthlyDeposits,
-    totalBalance: savingsAccounts.reduce((s, a) => s + a.current_balance, 0),
-    totalTarget: savingsAccounts.reduce((s, a) => s + a.target_amount, 0),
-  }
 
   // Daily expenses
   const dailyMap: Record<string, number> = {}
@@ -155,7 +173,7 @@ export async function getMonthlyReport(month: string): Promise<MonthlyReportData
     plannedExpense,
     dailyExpenses,
     categoryBudgetStatus,
-    savings,
+    assetData,
     incomeDetails: buildDetails('income'),
     expenseDetails: buildDetails('expense'),
   }
@@ -185,7 +203,6 @@ async function getMonthTotalsWithBudget(month: string) {
 }
 
 export async function getQuarterlyReport(year: number, quarter: number): Promise<QuarterlyReportData> {
-  const supabase = await createClient()
   const startMonth = (quarter - 1) * 3 + 1
   const monthStrings = Array.from({ length: 3 }, (_, i) => {
     const m = startMonth + i
@@ -197,36 +214,18 @@ export async function getQuarterlyReport(year: number, quarter: number): Promise
   const endDate = new Date(year, endMonth, 0)
   const quarterEnd = `${year}-${String(endMonth).padStart(2, '0')}-${String(endDate.getDate()).padStart(2, '0')}`
 
-  const [monthlyData, savingsAccountsRes, savingsTxRes] = await Promise.all([
+  const [monthlyData, { assetData, savingsByMonth }] = await Promise.all([
     Promise.all(
       monthStrings.map(async (month) => {
         const data = await getMonthTotalsWithBudget(month)
         return { month, ...data }
       })
     ),
-    supabase
-      .from('savings_accounts')
-      .select('*')
-      .eq('is_active', true),
-    supabase
-      .from('savings_transactions')
-      .select('amount, transaction_date')
-      .gte('transaction_date', quarterStart)
-      .lte('transaction_date', quarterEnd),
+    getReportAssets(quarterStart, quarterEnd),
   ])
-
-  // Per-month savings
-  const savingsByMonth: Record<string, number> = {}
-  for (const tx of savingsTxRes.data ?? []) {
-    const m = tx.transaction_date.substring(0, 7) // YYYY-MM
-    savingsByMonth[m] = (savingsByMonth[m] ?? 0) + tx.amount
-  }
 
   const totalIncome = monthlyData.reduce((s, m) => s + m.totalIncome, 0)
   const totalExpense = monthlyData.reduce((s, m) => s + m.totalExpense, 0)
-
-  const savingsAccounts = savingsAccountsRes.data ?? []
-  const quarterlyDeposits = (savingsTxRes.data ?? []).reduce((s, t) => s + t.amount, 0)
 
   return {
     year,
@@ -238,17 +237,11 @@ export async function getQuarterlyReport(year: number, quarter: number): Promise
     totalIncome,
     totalExpense,
     balance: totalIncome - totalExpense,
-    savings: {
-      accounts: savingsAccounts,
-      monthlyDeposits: quarterlyDeposits,
-      totalBalance: savingsAccounts.reduce((s, a) => s + a.current_balance, 0),
-      totalTarget: savingsAccounts.reduce((s, a) => s + a.target_amount, 0),
-    },
+    assetData,
   }
 }
 
 export async function getYearlyReport(year: number): Promise<YearlyReportData> {
-  const supabase = await createClient()
   const monthStrings = Array.from({ length: 12 }, (_, i) =>
     `${year}-${String(i + 1).padStart(2, '0')}`
   )
@@ -256,30 +249,15 @@ export async function getYearlyReport(year: number): Promise<YearlyReportData> {
   const yearStart = `${year}-01-01`
   const yearEnd = `${year}-12-31`
 
-  const [monthlyData, savingsAccountsRes, savingsTxRes] = await Promise.all([
+  const [monthlyData, { assetData, savingsByMonth }] = await Promise.all([
     Promise.all(
       monthStrings.map(async (month) => {
         const data = await getMonthTotalsWithBudget(month)
         return { month, ...data }
       })
     ),
-    supabase
-      .from('savings_accounts')
-      .select('*')
-      .eq('is_active', true),
-    supabase
-      .from('savings_transactions')
-      .select('amount, transaction_date')
-      .gte('transaction_date', yearStart)
-      .lte('transaction_date', yearEnd),
+    getReportAssets(yearStart, yearEnd),
   ])
-
-  // Per-month savings
-  const savingsByMonth: Record<string, number> = {}
-  for (const tx of savingsTxRes.data ?? []) {
-    const m = tx.transaction_date.substring(0, 7) // YYYY-MM
-    savingsByMonth[m] = (savingsByMonth[m] ?? 0) + tx.amount
-  }
 
   const totalIncome = monthlyData.reduce((s, m) => s + m.totalIncome, 0)
   const totalExpense = monthlyData.reduce((s, m) => s + m.totalExpense, 0)
@@ -306,9 +284,6 @@ export async function getYearlyReport(year: number): Promise<YearlyReportData> {
     }
   }
 
-  const savingsAccounts = savingsAccountsRes.data ?? []
-  const yearlyDeposits = (savingsTxRes.data ?? []).reduce((s, t) => s + t.amount, 0)
-
   return {
     year,
     months: monthlyData.map(({ month, totalIncome, totalExpense, balance }) => ({
@@ -321,11 +296,6 @@ export async function getYearlyReport(year: number): Promise<YearlyReportData> {
     savingsRate,
     byCategory,
     byPerson,
-    savings: {
-      accounts: savingsAccounts,
-      monthlyDeposits: yearlyDeposits,
-      totalBalance: savingsAccounts.reduce((s, a) => s + a.current_balance, 0),
-      totalTarget: savingsAccounts.reduce((s, a) => s + a.target_amount, 0),
-    },
+    assetData,
   }
 }

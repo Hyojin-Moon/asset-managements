@@ -1,3 +1,4 @@
+import { todayKST } from '@/lib/utils/loan'
 import { getTransactions } from '@/lib/actions/transactions'
 import { getCategories } from '@/lib/actions/categories'
 import { parseTransactionSort } from '@/lib/utils/sort'
@@ -9,7 +10,7 @@ export default async function TransactionsPage({
   searchParams: Promise<Record<string, string | undefined>>
 }) {
   const params = await searchParams
-  const month = params.month || new Date().toISOString().slice(0, 7)
+  const month = params.month || todayKST().slice(0, 7)
   const page = parseInt(params.page || '1', 10)
 
   const [{ data: transactions, count }, categories] = await Promise.all([
