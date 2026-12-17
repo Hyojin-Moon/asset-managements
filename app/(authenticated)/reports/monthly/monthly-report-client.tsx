@@ -181,11 +181,11 @@ export function MonthlyReportClient({ initialData }: Props) {
                         <span>{cat.usage_percent.toFixed(0)}% 사용</span>
                         {isOver ? (
                           <span className="text-error font-medium">
-                            {formatKRW(cat.actual - cat.budget_limit)} 초과!
+                            {formatKRW(cat.actual - cat.budget_limit)} 초과
                           </span>
                         ) : (
                           <span className="text-accent-dark">
-                            {formatKRW(cat.remaining)} 남음
+                            {cat.remaining === 0 ? '한도만큼 사용' : `${formatKRW(cat.remaining)} 절약`}
                           </span>
                         )}
                       </div>

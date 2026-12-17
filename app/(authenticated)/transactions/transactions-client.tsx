@@ -407,8 +407,8 @@ function GroupHeader({ group, view, limit, open, onToggle, checkedCount, onCheck
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{group.items.length}건</span>
         {limit > 0 && (
           <span className="hidden sm:flex items-center gap-3 ml-auto shrink-0">
-            <span className={cn('text-xs tabular-nums', isOver ? 'text-error font-medium' : 'text-muted-foreground')}>
-              {isOver ? `한도 ${formatKRW(group.expense - limit)} 초과` : `한도 ${formatKRW(limit)} 중 ${Math.floor((group.expense / limit) * 100)}%`}
+            <span className={cn('text-xs tabular-nums', isOver ? 'text-error font-medium' : 'text-accent-dark')}>
+              {group.expense === limit ? '한도만큼 사용' : `${formatKRW(Math.abs(limit - group.expense))} ${isOver ? '초과' : '절약'}`}
             </span>
             <span className="h-1.5 w-28 rounded-full bg-muted overflow-hidden">
               <span className={cn('block h-full rounded-full', isOver ? 'bg-error' : 'bg-accent')} style={{ width: `${Math.min((group.expense / limit) * 100, 100)}%` }} />
