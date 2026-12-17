@@ -1,46 +1,50 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { Header } from '@/components/layout/header'
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
+import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import { Modal } from '@/components/ui/modal'
 import {
-  updateCardRowCategory,
-  toggleCardRowExclusion,
   confirmCardImport,
-  saveMappingRule,
-  linkCardRow,
-  addCardKeyword,
   deleteCardImport,
+  linkCardRow,
+  removeMappingRule,
+  saveMappingRule,
+  setCardKeyword,
+  toggleCardRowExclusion,
+  updateCardRowsCategory,
 } from '@/lib/actions/card-upload'
 import { suggestKeyword } from '@/lib/utils/card-match'
+import { findReviewReasons, groupByMerchant, type ReviewReason } from '@/lib/utils/card-review'
+import { CARD_LABELS } from '@/lib/utils/constants'
+import { cn } from '@/lib/utils/cn'
 import { formatKRW } from '@/lib/utils/format'
-import {
-  CheckCircle,
-  XCircle,
-  AlertCircle,
-  Tag,
-  Eye,
-  EyeOff,
-  BookmarkPlus,
-  Check,
-  ArrowLeft,
-  Sparkles,
-  Trash2,
-} from 'lucide-react'
+import { CheckCircle, ChevronDown, Loader2, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import type { BudgetItem, CardStatementImport, CardStatementRow, ExpenseCategory } from '@/types'
+import type { ActionResult, BudgetItem, CardStatementImport, CardStatementRow, ExpenseCategory } from '@/types'
 
 const EXCLUDE_LABELS = {
-  cancelled: '취소됨',
-  duplicate: '이미 올린 내역',
-  partial: '부분 취소',
+  cancelled: '취소된 결제',
+  duplicate: '이미 등록한 내역',
+  partial: '일부 취소',
 }
 
-type FilterType = 'all' | 'matched' | 'unmatched' | 'excluded'
+const REASON_LABELS: Partial<Record<ReviewReason, string>> = {
+  large: '큰 금액이에요',
+  twin: '같은 날 같은 금액이 또 있어요',
+}
+
+const SELECT_CLASS = 'h-9 max-w-full rounded-xl border-2 bg-surface px-2 text-sm'
+
+interface RowHandlers {
+  categories: ExpenseCategory[]
+  budgetItems: BudgetItem[]
+  onCategory: (rows: CardStatementRow[], categoryId: string) => void
+  onLink: (row: CardStatementRow, budgetItemId: string | null) => void
+  onExclude: (row: CardStatementRow, excluded: boolean) => void
+}
 
 export function CardReviewClient({
   importData,
@@ -54,533 +58,368 @@ export function CardReviewClient({
   budgetItems: BudgetItem[]
 }) {
   const router = useRouter()
-  const [rows, setRows] = useState<CardStatementRow[]>(initialRows)
-  const [filter, setFilter] = useState<FilterType>('all')
-  const [confirmPending, setConfirmPending] = useState(false)
-  const [showConfirmModal, setShowConfirmModal] = useState(false)
-  const [ruleModal, setRuleModal] = useState<{ rowId: string; merchantName: string; categoryId: string } | null>(null)
-  const [showDeleteModal, setShowDeleteModal] = useState(false)
-  const [deletePending, setDeletePending] = useState(false)
+  const [rows, setRows] = useState(initialRows)
+  // 처음 열었을 때 기준으로 고정해, 분류하는 순간 목록에서 사라지지 않게 한다
+  const [reasons] = useState(() => findReviewReasons(initialRows))
+  // 이번에 직접 고른 가게와 '다음에도 이렇게' 여부
+  const [remembered, setRemembered] = useState<Record<string, boolean>>({})
+  const [showAuto, setShowAuto] = useState(false)
+  const [showExcluded, setShowExcluded] = useState(false)
+  const [modal, setModal] = useState<'confirm' | 'delete' | null>(null)
+  const [pending, setPending] = useState(false)
 
-  const isConfirmed = importData.status === 'confirmed'
+  const active = rows.filter((r) => !r.is_excluded)
+  const excluded = rows.filter((r) => r.is_excluded)
+  const groups = useMemo(
+    () => groupByMerchant(rows.filter((r) => !r.is_excluded && reasons.has(r.id))),
+    [rows, reasons]
+  )
+  const auto = active
+    .filter((r) => !reasons.has(r.id))
+    .sort((a, b) => Number(!!b.budget_item_id) - Number(!!a.budget_item_id) || b.amount - a.amount)
+  const isUnmatched = (r: CardStatementRow) => !r.category_id && !r.budget_item_id
+  const unmatched = active.filter(isUnmatched)
+  const total = active.reduce((sum, r) => sum + r.amount, 0)
 
-  // 필터된 행
-  const filteredRows = useMemo(() => {
-    switch (filter) {
-      case 'matched':
-        return rows.filter((r) => r.is_matched && !r.is_excluded)
-      case 'unmatched':
-        return rows.filter((r) => !r.is_matched && !r.is_excluded)
-      case 'excluded':
-        return rows.filter((r) => r.is_excluded)
-      default:
-        return rows
-    }
-  }, [rows, filter])
+  function patch(ids: string[], change: Partial<CardStatementRow>) {
+    setRows((prev) => prev.map((r) => (ids.includes(r.id) ? { ...r, ...change } : r)))
+  }
 
-  // 같은 날 같은 가맹점·금액이 두 번 이상 남은 행 (취소 기록이 없어 제외하지 않고 표시만 한다)
-  const twinIds = useMemo(() => {
-    const groups = new Map<string, string[]>()
-    for (const r of rows.filter((r) => !r.is_excluded)) {
-      const key = `${r.transaction_date}|${r.merchant_name}|${r.amount}`
-      groups.set(key, [...(groups.get(key) ?? []), r.id])
-    }
-    return new Set([...groups.values()].filter((ids) => ids.length > 1).flat())
-  }, [rows])
+  async function attempt(action: Promise<ActionResult>): Promise<boolean> {
+    const result = await action
+    if (!result.success) toast.error(result.error || '저장하지 못했습니다')
+    return result.success
+  }
 
-  // 통계
-  const stats = useMemo(() => {
-    const active = rows.filter((r) => !r.is_excluded)
-    const matched = active.filter((r) => r.is_matched)
-    const unmatched = active.filter((r) => !r.is_matched)
-    const excluded = rows.filter((r) => r.is_excluded)
-    const totalAmount = active.reduce((s, r) => s + r.amount, 0)
-    return {
-      total: rows.length,
-      active: active.length,
-      matched: matched.length,
-      unmatched: unmatched.length,
-      excluded: excluded.length,
-      totalAmount,
-    }
-  }, [rows])
-
-  // 카테고리 변경
-  async function handleCategoryChange(rowId: string, categoryId: string) {
-    const result = await updateCardRowCategory(rowId, categoryId)
-    if (result.success) {
-      const cat = categories.find((c) => c.id === categoryId)
-      setRows((prev) =>
-        prev.map((r) =>
-          r.id === rowId
-            ? { ...r, category_id: categoryId, category_name: cat?.name ?? null, is_matched: true }
-            : r
-        )
-      )
+  async function handleCategory(targets: CardStatementRow[], categoryId: string) {
+    const merchant = targets[0].merchant_name
+    const ids = targets.map((r) => r.id)
+    if (!(await attempt(updateCardRowsCategory(ids, categoryId)))) return
+    patch(ids, { category_id: categoryId, category_name: categories.find((c) => c.id === categoryId)?.name, is_matched: true })
+    if (remembered[merchant]) {
+      await attempt(saveMappingRule({ keyword: suggestKeyword(merchant), categoryId }))
     } else {
-      toast.error(result.error || '카테고리 변경 실패')
+      setRemembered((prev) => ({ ...prev, [merchant]: false }))
     }
   }
 
-  // 고정지출 연결
-  async function handleLink(rowId: string, budgetItemId: string | null) {
+  async function handleLink(row: CardStatementRow, budgetItemId: string | null) {
+    // 기억해 둔 연결이 있으면 대상이 바뀌기 전에 되돌린다
+    if (remembered[row.merchant_name]) await handleRemember(row, false)
     const item = budgetItems.find((i) => i.id === budgetItemId)
-    const result = await linkCardRow(rowId, budgetItemId, item?.category_id)
-    if (result.success) {
-      setRows((prev) => prev.map((r) => (r.id === rowId ? {
-        ...r,
-        budget_item_id: budgetItemId,
-        ...(item?.category_id && { category_id: item.category_id, category_name: item.category_name, is_matched: true }),
-      } : r)))
-    } else {
-      toast.error(result.error || '연결 실패')
-    }
-  }
-
-  async function handleSaveKeyword(item: BudgetItem, merchantName: string) {
-    const keyword = suggestKeyword(merchantName)
-    const result = await addCardKeyword(item.id, keyword)
-    if (result.success) {
-      toast.success(`앞으로 "${keyword}"은(는) ${item.name}에 자동으로 연결됩니다`)
-      router.refresh()
-    } else {
-      toast.error(result.error || '저장 실패')
-    }
-  }
-
-  // 제외 토글
-  async function handleToggleExclude(rowId: string, excluded: boolean) {
-    const result = await toggleCardRowExclusion(rowId, excluded)
-    if (result.success) {
-      setRows((prev) =>
-        prev.map((r) => (r.id === rowId ? { ...r, is_excluded: excluded } : r))
-      )
-    } else {
-      toast.error(result.error || '변경 실패')
-    }
-  }
-
-  // 확정
-  async function handleConfirm() {
-    setConfirmPending(true)
-    const result = await confirmCardImport(importData.id)
-    if (result.success) {
-      toast.success('거래내역으로 변환 완료!')
-      router.push('/card-upload')
-      router.refresh()
-    } else {
-      toast.error(result.error || '확정 실패')
-    }
-    setConfirmPending(false)
-    setShowConfirmModal(false)
-  }
-
-  // 규칙 저장
-  async function handleSaveRule() {
-    if (!ruleModal) return
-    const result = await saveMappingRule({
-      keyword: ruleModal.merchantName,
-      categoryId: ruleModal.categoryId,
+    if (!(await attempt(linkCardRow(row.id, budgetItemId, item?.category_id)))) return
+    patch([row.id], {
+      budget_item_id: budgetItemId,
+      ...(item?.category_id && { category_id: item.category_id, category_name: item.category_name, is_matched: true }),
     })
-    if (result.success) {
-      toast.success(`"${ruleModal.merchantName}" 자동분류 규칙 저장!`)
-    } else {
-      toast.error(result.error || '규칙 저장 실패')
+    setRemembered((prev) => ({ ...prev, [row.merchant_name]: false }))
+  }
+
+  async function handleRemember(row: CardStatementRow, on: boolean) {
+    const keyword = suggestKeyword(row.merchant_name)
+    const action = row.budget_item_id
+      ? setCardKeyword(row.budget_item_id, keyword, on)
+      : row.category_id
+        ? on ? saveMappingRule({ keyword, categoryId: row.category_id }) : removeMappingRule(keyword, row.category_id)
+        : null
+    if (action && (await attempt(action))) {
+      setRemembered((prev) => ({ ...prev, [row.merchant_name]: on }))
     }
-    setRuleModal(null)
+  }
+
+  async function handleExclude(row: CardStatementRow, isExcluded: boolean) {
+    if (await attempt(toggleCardRowExclusion(row.id, isExcluded))) patch([row.id], { is_excluded: isExcluded })
+  }
+
+  async function handleConfirm() {
+    setPending(true)
+    if (await attempt(confirmCardImport(importData.id))) {
+      toast.success(`${active.length}건을 거래내역에 넣었습니다`)
+      router.push(`/transactions?month=${importData.statement_month.slice(0, 7)}`)
+    } else {
+      setPending(false)
+    }
   }
 
   async function handleDelete() {
-    setDeletePending(true)
-    const result = await deleteCardImport(importData.id)
-    if (result.success) {
-      toast.success('삭제되었습니다')
-      router.push('/card-upload')
-    } else {
-      toast.error(result.error || '삭제 실패')
-    }
-    setDeletePending(false)
-    setShowDeleteModal(false)
+    setPending(true)
+    if (await attempt(deleteCardImport(importData.id))) router.push('/card-upload')
+    else setPending(false)
   }
 
-  const providerLabel =
-    importData.card_provider === 'samsung' ? '삼성카드' : importData.card_provider === 'kb' ? '국민카드' : '기타'
+  const handlers: RowHandlers = {
+    categories, budgetItems, onCategory: handleCategory, onLink: handleLink, onExclude: handleExclude,
+  }
+  const [year, month] = importData.statement_month.split('-').map(Number)
 
   return (
-    <div>
+    <div className="max-w-3xl pb-28">
       <Header
-        title="카드 내역 리뷰"
-        description={`${importData.statement_month.slice(0, 7)} ${providerLabel} · ${importData.file_name}`}
+        title={`${year}년 ${month}월 ${importData.person_type} 카드`}
+        description={`${CARD_LABELS[importData.card_provider]} · ${importData.file_name}`}
+        action={
+          <button type="button" onClick={() => setModal('delete')} className="flex items-center gap-1 text-sm text-muted-foreground hover:text-error">
+            <Trash2 className="h-4 w-4" /> 올린 파일 지우기
+          </button>
+        }
       />
 
-      {/* 상단: 뒤로가기 + 통계 + 확정 버튼 */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
-        <Button variant="ghost" size="sm" onClick={() => router.push('/card-upload')}>
-          <ArrowLeft className="h-4 w-4" /> 목록으로
-        </Button>
-
-        <div className="flex items-center gap-2 flex-wrap">
-          {!isConfirmed && stats.unmatched > 0 && (
-            <Badge className="bg-warm-bg text-warm-dark">
-              <AlertCircle className="h-3 w-3 mr-1" />
-              미분류 {stats.unmatched}건
-            </Badge>
-          )}
-          {isConfirmed ? (
-            <Badge className="bg-accent-bg text-accent-dark">
-              <CheckCircle className="h-3 w-3 mr-1" /> 확정 완료
-            </Badge>
-          ) : (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setShowDeleteModal(true)}
-                className="text-error border-error/30 hover:bg-error/10"
-              >
-                <Trash2 className="h-4 w-4" /> 삭제
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => setShowConfirmModal(true)}
-                disabled={stats.active === 0}
-              >
-                <CheckCircle className="h-4 w-4" /> 확정 ({stats.active}건 · {formatKRW(stats.totalAmount)})
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* 필터 탭 */}
-      <div className="flex items-center gap-2 mb-4 overflow-x-auto pb-2">
-        {([
-          { key: 'all', label: `전체 (${stats.total})` },
-          { key: 'matched', label: `분류됨 (${stats.matched})` },
-          { key: 'unmatched', label: `미분류 (${stats.unmatched})` },
-          { key: 'excluded', label: `제외 (${stats.excluded})` },
-        ] as { key: FilterType; label: string }[]).map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => setFilter(tab.key)}
-            className={`px-4 py-2 rounded-xl text-sm font-medium whitespace-nowrap transition-colors ${
-              filter === tab.key
-                ? 'bg-primary text-white'
-                : 'bg-muted text-muted-foreground hover:bg-muted/80'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {/* 거래 목록 */}
-      <Card>
-        <CardContent className="p-0">
-          {filteredRows.length === 0 ? (
-            <div className="py-12 text-center text-sm text-muted-foreground">
-              해당하는 거래가 없어요
-            </div>
-          ) : (
-            <div className="divide-y divide-border">
-              {filteredRows.map((row) => (
-                <ReviewRowItem
-                  key={row.id}
-                  row={row}
-                  categories={categories}
-                  budgetItems={budgetItems}
-                  isTwin={twinIds.has(row.id)}
-                  onLink={handleLink}
-                  onSaveKeyword={handleSaveKeyword}
-                  isConfirmed={isConfirmed}
-                  onCategoryChange={handleCategoryChange}
-                  onToggleExclude={handleToggleExclude}
-                  onSaveRule={(merchantName, categoryId) =>
-                    setRuleModal({ rowId: row.id, merchantName, categoryId })
-                  }
-                />
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* 확정 확인 모달 */}
-      <Modal open={showConfirmModal} onClose={() => setShowConfirmModal(false)} title="카드 내역 확정">
-        <div className="space-y-4">
-          <p className="text-sm text-muted-foreground">
-            {stats.active}건의 거래를 거래내역으로 변환합니다.
-          </p>
-          <div className="bg-muted/50 rounded-xl p-4 space-y-2">
-            <div className="flex justify-between text-sm">
-              <span>총 거래 수</span>
-              <span className="font-medium">{stats.active}건</span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span>분류됨</span>
-              <span className="font-medium text-accent-dark">{stats.matched}건</span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span>미분류</span>
-              <span className="font-medium text-warm-dark">{stats.unmatched}건</span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span>제외</span>
-              <span className="font-medium text-muted-foreground">{stats.excluded}건</span>
-            </div>
-            <hr className="border-border" />
-            <div className="flex justify-between text-sm font-bold">
-              <span>총 금액</span>
-              <span>{formatKRW(stats.totalAmount)}</span>
-            </div>
-          </div>
-          {stats.unmatched > 0 && (
-            <div className="flex items-start gap-2 text-xs text-warm-dark bg-warm-bg rounded-xl p-3">
-              <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
-              <span>미분류 {stats.unmatched}건은 카테고리 없이 저장됩니다.</span>
-            </div>
-          )}
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              className="flex-1"
-              onClick={() => setShowConfirmModal(false)}
-            >
-              취소
-            </Button>
-            <Button
-              className="flex-1"
-              onClick={handleConfirm}
-              disabled={confirmPending}
-            >
-              {confirmPending ? (
-                <span className="flex items-center gap-2">
-                  <span className="h-4 w-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  처리중...
-                </span>
-              ) : (
-                <>
-                  <Check className="h-4 w-4" /> 확정하기
-                </>
-              )}
-            </Button>
-          </div>
-        </div>
-      </Modal>
-
-      {/* 규칙 저장 모달 */}
-      <Modal
-        open={!!ruleModal}
-        onClose={() => setRuleModal(null)}
-        title="자동분류 규칙 저장"
-      >
-        {ruleModal && (
-          <div className="space-y-4">
-            <div className="flex items-center gap-2 text-sm bg-primary-bg rounded-xl p-3">
-              <Sparkles className="h-4 w-4 text-primary flex-shrink-0" />
-              <span>
-                앞으로 <strong>&quot;{ruleModal.merchantName}&quot;</strong>이(가) 포함된 가맹점은 자동으로 이 카테고리로 분류됩니다.
-              </span>
-            </div>
-            <div className="flex gap-2">
-              <Button variant="outline" className="flex-1" onClick={() => setRuleModal(null)}>
-                취소
-              </Button>
-              <Button className="flex-1" onClick={handleSaveRule}>
-                <BookmarkPlus className="h-4 w-4" /> 규칙 저장
-              </Button>
-            </div>
-          </div>
+      <section className="mb-6">
+        <h2 className="mb-2 px-1 text-base font-bold">
+          확인해 주세요
+          {unmatched.length > 0 && <span className="ml-2 text-sm font-medium text-warm-dark">분류할 것 {unmatched.length}건</span>}
+        </h2>
+        {groups.length === 0 ? (
+          <Card className="flex items-center gap-3 p-5 text-sm">
+            <CheckCircle className="h-5 w-5 text-accent-dark" /> 확인할 것이 없어요. 바로 거래내역에 넣으면 됩니다.
+          </Card>
+        ) : (
+          <Card className="overflow-hidden p-0 divide-y divide-border/60">
+            {groups.map((group) => (
+              <MerchantGroup
+                key={group.merchant}
+                {...group}
+                reasons={reasons}
+                remembered={remembered[group.merchant]}
+                onRemember={(on) => handleRemember(group.rows[0], on)}
+                {...handlers}
+              />
+            ))}
+          </Card>
         )}
-      </Modal>
+      </section>
 
-      {/* 삭제 확인 모달 */}
-      <Modal
-        open={showDeleteModal}
-        onClose={() => setShowDeleteModal(false)}
-        title="리뷰 내역 삭제"
+      <FoldedSection
+        title="자동으로 분류했어요"
+        count={auto.length}
+        total={auto.reduce((sum, r) => sum + r.amount, 0)}
+        open={showAuto}
+        onToggle={() => setShowAuto(!showAuto)}
       >
-        <p className="text-sm text-muted-foreground mb-6">
-          <strong className="text-foreground">
-            {importData.statement_month.slice(0, 7)} {providerLabel}
-          </strong>{' '}
-          내역({stats.total}건)을 삭제할까요? 이 작업은 되돌릴 수 없습니다.
+        {auto.map((row) => (
+          <ReviewRow
+            key={row.id}
+            row={row}
+            showMerchant
+            remembered={remembered[row.merchant_name]}
+            onRemember={(on) => handleRemember(row, on)}
+            {...handlers}
+          />
+        ))}
+      </FoldedSection>
+
+      <FoldedSection
+        title="뺀 내역"
+        count={excluded.length}
+        open={showExcluded}
+        onToggle={() => setShowExcluded(!showExcluded)}
+      >
+        {excluded.map((row) => (
+          <div key={row.id} className="flex items-center gap-3 px-4 py-3 text-sm">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-muted-foreground">{row.merchant_name}</p>
+              <p className="text-xs text-muted-foreground">
+                {shortDate(row)} · {row.exclude_reason ? EXCLUDE_LABELS[row.exclude_reason] : '직접 뺌'}
+                {row.adjusts_row_id && (
+                  <span className="text-warm-dark"> · 등록된 거래도 {row.exclude_reason === 'partial' ? `${formatKRW(row.amount)}으로 고쳐요` : '지워요'}</span>
+                )}
+              </p>
+            </div>
+            <span className="shrink-0 tabular-nums text-muted-foreground line-through">{formatKRW(row.amount)}</span>
+            <button type="button" onClick={() => handleExclude(row, false)} className="shrink-0 text-xs font-medium text-primary-dark hover:underline">
+              되살리기
+            </button>
+          </div>
+        ))}
+      </FoldedSection>
+
+      <div className="fixed inset-x-3 bottom-20 lg:bottom-6 lg:left-64 z-40 mx-auto max-w-xl flex items-center gap-3 rounded-2xl border-2 border-primary-light bg-surface px-4 py-3 shadow-float">
+        <div className="mr-auto tabular-nums">
+          <p className="text-sm font-bold">{active.length}건 · {formatKRW(total)}</p>
+          {unmatched.length > 0 && <p className="text-xs text-warm-dark">{unmatched.length}건은 아직 미분류</p>}
+        </div>
+        <Button
+          onClick={() => (unmatched.length > 0 ? setModal('confirm') : handleConfirm())}
+          disabled={pending || (active.length === 0 && !excluded.some((r) => r.adjusts_row_id))}
+        >
+          {pending && <Loader2 className="h-4 w-4 animate-spin" />}
+          거래내역에 넣기
+        </Button>
+      </div>
+
+      <Modal open={modal === 'confirm'} onClose={() => setModal(null)} title="이대로 넣을까요?">
+        <p className="mb-6 text-sm text-muted-foreground">
+          <strong className="text-foreground">{unmatched.length}건은 미분류</strong>로 들어갑니다. 나중에 거래내역에서 한꺼번에 바꿀 수 있어요.
         </p>
         <div className="flex gap-3">
-          <Button variant="outline" className="flex-1" onClick={() => setShowDeleteModal(false)}>취소</Button>
-          <Button variant="destructive" className="flex-1" onClick={handleDelete} disabled={deletePending}>
-            {deletePending ? '삭제 중...' : '삭제'}
-          </Button>
+          <Button variant="outline" className="flex-1" onClick={() => setModal(null)}>마저 분류하기</Button>
+          <Button className="flex-1" onClick={handleConfirm} disabled={pending}>{pending ? '넣는 중...' : '그냥 넣기'}</Button>
+        </div>
+      </Modal>
+
+      <Modal open={modal === 'delete'} onClose={() => setModal(null)} title="올린 파일 지우기">
+        <p className="mb-6 text-sm text-muted-foreground">
+          아직 거래내역에 넣지 않은 {rows.length}건을 지웁니다. 파일을 다시 올리면 처음부터 할 수 있어요.
+        </p>
+        <div className="flex gap-3">
+          <Button variant="outline" className="flex-1" onClick={() => setModal(null)}>취소</Button>
+          <Button variant="destructive" className="flex-1" onClick={handleDelete} disabled={pending}>{pending ? '지우는 중...' : '지우기'}</Button>
         </div>
       </Modal>
     </div>
   )
 }
 
-function ReviewRowItem({
-  row,
-  categories,
-  budgetItems,
-  isTwin,
-  onLink,
-  onSaveKeyword,
-  isConfirmed,
-  onCategoryChange,
-  onToggleExclude,
-  onSaveRule,
-}: {
-  row: CardStatementRow
-  categories: ExpenseCategory[]
-  budgetItems: BudgetItem[]
-  isTwin: boolean
-  onLink: (rowId: string, budgetItemId: string | null) => void
-  onSaveKeyword: (item: BudgetItem, merchantName: string) => void
-  isConfirmed: boolean
-  onCategoryChange: (rowId: string, categoryId: string) => void
-  onToggleExclude: (rowId: string, excluded: boolean) => void
-  onSaveRule: (merchantName: string, categoryId: string) => void
+function shortDate(row: CardStatementRow): string {
+  const [, month, day] = row.transaction_date.split('-').map(Number)
+  return `${month}/${day}`
+}
+
+function FoldedSection({ title, count, total, open, onToggle, children }: {
+  title: string
+  count: number
+  total?: number
+  open: boolean
+  onToggle: () => void
+  children: ReactNode
 }) {
-  const [showCategorySelect, setShowCategorySelect] = useState(false)
-  const linkedItem = budgetItems.find((i) => i.id === row.budget_item_id)
-  const hasKeyword = linkedItem?.card_keywords.includes(suggestKeyword(row.merchant_name))
+  if (count === 0) return null
+  return (
+    <Card className="mb-3 overflow-hidden p-0">
+      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-2 px-4 py-3.5 text-left text-sm">
+        <span className="font-semibold">{title}</span>
+        <span className="text-muted-foreground tabular-nums">{count}건</span>
+        {total !== undefined && <span className="ml-auto font-medium tabular-nums">{formatKRW(total)}</span>}
+        <ChevronDown className={cn('h-4 w-4 text-muted-foreground transition-transform', total === undefined && 'ml-auto', open && 'rotate-180')} />
+      </button>
+      {open && <div className="divide-y divide-border/40 border-t border-border/60">{children}</div>}
+    </Card>
+  )
+}
+
+function CategorySelect({ value, label, categories, onChange }: {
+  value: string | null
+  label: string
+  categories: ExpenseCategory[]
+  onChange: (categoryId: string) => void
+}) {
+  return (
+    <select
+      value={value ?? ''}
+      onChange={(e) => onChange(e.target.value)}
+      aria-label={`${label} 카테고리`}
+      className={cn(SELECT_CLASS, value ? 'border-border' : 'border-warm bg-warm-bg font-medium text-warm-dark')}
+    >
+      <option value="" disabled>카테고리 고르기</option>
+      {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+    </select>
+  )
+}
+
+function RememberCheck({ checked, onChange }: { checked: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="h-4 w-4 accent-primary" />
+      다음에도 이렇게
+    </label>
+  )
+}
+
+/** 같은 가게 묶음. 한 건이면 그대로, 여러 건이면 한 번에 고르거나 펼쳐서 따로 고른다 */
+function MerchantGroup({ merchant, rows, total, reasons, remembered, onRemember, ...handlers }: RowHandlers & {
+  merchant: string
+  rows: CardStatementRow[]
+  total: number
+  reasons: Map<string, ReviewReason[]>
+  remembered?: boolean
+  onRemember: (on: boolean) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const notes = [...new Set(rows.flatMap((r) => reasons.get(r.id) ?? []))].flatMap((r) => REASON_LABELS[r] ?? [])
+
+  if (rows.length === 1) {
+    return <ReviewRow row={rows[0]} showMerchant notes={notes} remembered={remembered} onRemember={onRemember} {...handlers} />
+  }
+
+  const categoryIds = new Set(rows.map((r) => r.category_id ?? null))
+  const shared = categoryIds.size === 1 ? [...categoryIds][0] : null
+  const isMixed = categoryIds.size > 1 && !categoryIds.has(null)
 
   return (
-    <div
-      className={`p-4 transition-colors ${
-        row.is_excluded ? 'bg-muted/30 opacity-60' : ''
-      }`}
-    >
-      <div className="flex items-start justify-between gap-3">
-        {/* 왼쪽: 날짜 + 가맹점 + 카테고리 */}
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-xs text-muted-foreground">{row.transaction_date}</span>
-            {row.is_excluded && (
-              <Badge className="bg-muted text-muted-foreground text-[10px]">
-                {row.exclude_reason ? EXCLUDE_LABELS[row.exclude_reason] : '제외'}
-              </Badge>
-            )}
-            {row.is_excluded && row.adjusts_row_id && (
-              <Badge className="bg-warm-bg text-warm-dark text-[10px]">
-                {row.exclude_reason === 'partial' ? '등록된 거래 금액도 수정' : '등록된 거래도 삭제'}
-              </Badge>
-            )}
-            {isTwin && <Badge className="bg-warm-bg text-warm-dark text-[10px]">중복 확인</Badge>}
-          </div>
-          <p className="text-sm font-medium truncate">{row.merchant_name}</p>
-
-          {/* 카테고리 표시/변경 */}
-          <div className="mt-2 flex items-center gap-2 flex-wrap">
-            {row.is_matched && row.category_name ? (
-              <Badge className="bg-accent-bg text-accent-dark">
-                <Tag className="h-3 w-3 mr-1" />
-                {row.category_name}
-              </Badge>
-            ) : !row.is_excluded ? (
-              <Badge className="bg-warm-bg text-warm-dark">
-                <AlertCircle className="h-3 w-3 mr-1" />
-                미분류
-              </Badge>
-            ) : null}
-
-            {!isConfirmed && !row.is_excluded && (
-              <button
-                onClick={() => setShowCategorySelect(!showCategorySelect)}
-                className="text-xs text-primary hover:text-primary-dark font-medium"
-              >
-                {row.is_matched ? '변경' : '분류하기'}
-              </button>
-            )}
-
-            {/* 규칙 저장 제안: 수동 분류된 건에만 */}
-            {!isConfirmed && row.is_matched && row.category_id && (
-              <button
-                onClick={() => onSaveRule(row.merchant_name, row.category_id!)}
-                className="text-xs text-secondary hover:text-secondary-dark font-medium flex items-center gap-0.5"
-              >
-                <BookmarkPlus className="h-3 w-3" /> 규칙저장
-              </button>
-            )}
-          </div>
-
-          {/* 고정지출 연결 */}
-          {!row.is_excluded && (linkedItem || !isConfirmed) && (
-            <div className="mt-2 flex items-center gap-2 flex-wrap text-xs">
-              {isConfirmed ? (
-                <span className="text-muted-foreground">고정지출: {linkedItem?.name}</span>
-              ) : (
-                <select
-                  value={row.budget_item_id ?? ''}
-                  onChange={(e) => onLink(row.id, e.target.value || null)}
-                  aria-label={`${row.merchant_name} 고정지출 연결`}
-                  className={`h-8 max-w-full rounded-lg border-2 px-2 ${
-                    linkedItem ? 'border-secondary-light bg-secondary-bg text-secondary-dark font-medium' : 'border-border bg-surface text-muted-foreground'
-                  }`}
-                >
-                  <option value="">고정지출 아님</option>
-                  {budgetItems.map((i) => (
-                    <option key={i.id} value={i.id}>{i.name} · {i.person_type}</option>
-                  ))}
-                </select>
-              )}
-              {!isConfirmed && linkedItem && (
-                <>
-                  <span className="text-muted-foreground">예상 {formatKRW(linkedItem.amount)} → 실제 {formatKRW(row.amount)}</span>
-                  {!hasKeyword && (
-                    <button onClick={() => onSaveKeyword(linkedItem, row.merchant_name)} className="text-secondary-dark font-medium flex items-center gap-0.5">
-                      <BookmarkPlus className="h-3 w-3" /> 다음에도 자동 연결
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
-          )}
-
-          {/* 카테고리 선택 드롭다운 */}
-          {showCategorySelect && !isConfirmed && (
-            <div className="mt-2 bg-surface border-2 border-border rounded-xl p-2 max-h-48 overflow-y-auto">
-              <div className="grid grid-cols-2 gap-1">
-                {categories.map((cat) => (
-                  <button
-                    key={cat.id}
-                    onClick={() => {
-                      onCategoryChange(row.id, cat.id)
-                      setShowCategorySelect(false)
-                    }}
-                    className={`text-left text-xs px-3 py-2 rounded-lg transition-colors ${
-                      row.category_id === cat.id
-                        ? 'bg-primary text-white'
-                        : 'hover:bg-muted'
-                    }`}
-                  >
-                    {cat.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+    <div>
+      <div className="px-4 py-3.5">
+        <div className="flex items-baseline gap-2 text-sm">
+          <span className="min-w-0 truncate font-semibold">{merchant}</span>
+          <span className="shrink-0 text-xs text-muted-foreground">{rows.length}건</span>
+          <span className="ml-auto shrink-0 font-bold tabular-nums">{formatKRW(total)}</span>
         </div>
+        {notes.length > 0 && <p className="mt-0.5 text-xs text-warm-dark">{notes.join(' · ')}</p>}
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          {isMixed
+            ? <span className="text-xs text-muted-foreground">따로 분류함</span>
+            : <CategorySelect value={shared} label={merchant} categories={handlers.categories} onChange={(id) => handlers.onCategory(rows, id)} />}
+          {shared && remembered !== undefined && <RememberCheck checked={remembered} onChange={onRemember} />}
+          <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="ml-auto flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+            {open ? '접기' : '따로 고르기'}
+            <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')} />
+          </button>
+        </div>
+      </div>
+      {open && (
+        <div className="divide-y divide-border/40 border-t border-border/40 bg-muted/30">
+          {rows.map((row) => <ReviewRow key={row.id} row={row} {...handlers} />)}
+        </div>
+      )}
+    </div>
+  )
+}
 
-        {/* 오른쪽: 금액 + 액션 */}
-        <div className="flex flex-col items-end gap-2">
-          <span className={`text-sm font-bold ${row.is_excluded ? 'line-through text-muted-foreground' : ''}`}>
-            {formatKRW(row.amount)}
+function ReviewRow({ row, showMerchant = false, notes = [], remembered, onRemember, categories, budgetItems, onCategory, onLink, onExclude }: RowHandlers & {
+  row: CardStatementRow
+  showMerchant?: boolean
+  notes?: string[]
+  remembered?: boolean
+  onRemember?: (on: boolean) => void
+}) {
+  const [editingLink, setEditingLink] = useState(false)
+  const linked = budgetItems.find((i) => i.id === row.budget_item_id)
+
+  return (
+    <div className="px-4 py-3">
+      <div className="flex items-baseline gap-2 text-sm">
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{shortDate(row)}</span>
+        {showMerchant && <span className="min-w-0 truncate font-medium">{row.merchant_name}</span>}
+        <span className="ml-auto shrink-0 font-semibold tabular-nums">{formatKRW(row.amount)}</span>
+      </div>
+      {notes.length > 0 && <p className="mt-0.5 text-xs text-warm-dark">{notes.join(' · ')}</p>}
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+        {linked && !editingLink ? (
+          <span className="text-xs text-secondary-dark">
+            고정지출 <strong>{linked.name}</strong> {linked.amount === row.amount ? '예상 금액과 같아요' : `${formatKRW(linked.amount)} → ${formatKRW(row.amount)}`}
           </span>
-
-          {!isConfirmed && (
-            <button
-              onClick={() => onToggleExclude(row.id, !row.is_excluded)}
-              className={`p-1.5 rounded-lg transition-colors ${
-                row.is_excluded
-                  ? 'text-accent-dark hover:bg-accent-bg'
-                  : 'text-muted-foreground hover:bg-muted'
-              }`}
-              title={row.is_excluded ? '포함하기' : '제외하기'}
-            >
-              {row.is_excluded ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-            </button>
-          )}
-        </div>
+        ) : !linked && (
+          <CategorySelect value={row.category_id ?? null} label={row.merchant_name} categories={categories} onChange={(id) => onCategory([row], id)} />
+        )}
+        {editingLink && (
+          <select
+            value={row.budget_item_id ?? ''}
+            onChange={(e) => { onLink(row, e.target.value || null); setEditingLink(false) }}
+            aria-label={`${row.merchant_name} 고정지출`}
+            className={cn(SELECT_CLASS, 'border-secondary-light')}
+          >
+            <option value="">고정지출 아님</option>
+            {budgetItems.map((i) => <option key={i.id} value={i.id}>{i.name} · {i.person_type}</option>)}
+          </select>
+        )}
+        {(row.category_id || linked) && remembered !== undefined && onRemember && (
+          <RememberCheck checked={remembered} onChange={onRemember} />
+        )}
+        <span className="ml-auto flex gap-3 text-xs text-muted-foreground">
+          <button type="button" onClick={() => setEditingLink(!editingLink)} className="hover:text-foreground">
+            {editingLink ? '닫기' : linked ? '바꾸기' : '고정지출이에요'}
+          </button>
+          <button type="button" onClick={() => onExclude(row, true)} className="hover:text-error">빼기</button>
+        </span>
       </div>
     </div>
   )

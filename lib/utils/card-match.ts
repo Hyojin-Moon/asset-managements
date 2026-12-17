@@ -28,13 +28,15 @@ export function matchCategory(
   rules: { keyword: string; category_id: string; priority: number }[]
 ): string | null {
   const name = normalize(merchant)
-  let best: { id: string; priority: number; length: number } | null = null
+  let best: { id: string; priority: number; score: number } | null = null
   for (const rule of rules) {
     for (const word of expandKeyword(rule.keyword)) {
       const key = normalize(word)
       if (!key || !name.includes(key)) continue
-      if (!best || rule.priority > best.priority || (rule.priority === best.priority && key.length > best.length)) {
-        best = { id: rule.category_id, priority: rule.priority, length: key.length }
+      // 길이가 같으면 종류(온라인쇼핑 등)에서 펼친 이름보다 직접 적은 이름을 우선한다
+      const score = key.length * 2 + (word === rule.keyword ? 1 : 0)
+      if (!best || rule.priority > best.priority || (rule.priority === best.priority && score > best.score)) {
+        best = { id: rule.category_id, priority: rule.priority, score }
       }
     }
   }

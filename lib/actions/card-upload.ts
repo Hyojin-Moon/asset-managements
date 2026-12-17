@@ -4,8 +4,9 @@ import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import * as XLSX from 'xlsx'
 import { parseCardStatement } from '@/lib/parsers/card-parser'
+import { mainMonth, mergeSheets } from '@/lib/parsers/merge-sheets'
 import { matchBudgetItem, matchCategory } from '@/lib/utils/card-match'
-import type { ActionResult, CardProvider, PersonType } from '@/types'
+import type { ActionResult, PersonType } from '@/types'
 
 async function getFamilyId() {
   const supabase = await createClient()
@@ -22,14 +23,12 @@ async function getFamilyId() {
 /**
  * 카드 명세서 업로드 및 파싱
  */
-export async function uploadCardStatement(formData: FormData): Promise<ActionResult & { importId?: string }> {
+export async function uploadCardStatement(formData: FormData): Promise<ActionResult & { importId?: string; skippedOverseas?: number }> {
   const file = formData.get('file') as File
-  const cardProvider = formData.get('card_provider') as CardProvider
   const personType = formData.get('person_type') as PersonType
-  const statementMonth = formData.get('statement_month') as string
 
-  if (!file || !cardProvider || !personType || !statementMonth) {
-    return { success: false, error: '모든 필드를 입력해주세요.' }
+  if (!file || !personType) {
+    return { success: false, error: '파일과 카드 주인을 선택해주세요.' }
   }
 
   const supabase = await createClient()
@@ -40,21 +39,17 @@ export async function uploadCardStatement(formData: FormData): Promise<ActionRes
   const buffer = await file.arrayBuffer()
   const workbook = XLSX.read(buffer, { type: 'array' })
 
-  // 여러 시트에서 파싱 시도 → 가장 많은 행을 반환하는 시트 사용
-  let bestRows: ReturnType<typeof parseCardStatement> = { rows: [], detectedProvider: 'other' }
-  for (const name of workbook.SheetNames) {
-    const sheet = workbook.Sheets[name]
-    const sheetData = XLSX.utils.sheet_to_json(sheet, { header: 1 }) as unknown[][]
-    const result = parseCardStatement(sheetData, cardProvider !== 'other' ? cardProvider : undefined)
-    if (result.rows.length > bestRows.rows.length) {
-      bestRows = result
-    }
-  }
-
-  const { rows: parsedRows, detectedProvider } = bestRows
+  const sheets = workbook.SheetNames.map((name) =>
+    parseCardStatement(XLSX.utils.sheet_to_json(workbook.Sheets[name], { header: 1 }) as unknown[][]))
+  const { parsedRows, detectedProvider, skippedOverseas } = mergeSheets(sheets)
 
   if (parsedRows.length === 0) {
-    return { success: false, error: '파싱된 거래가 없습니다. 엑셀 형식을 확인해주세요.' }
+    return {
+      success: false,
+      error: skippedOverseas > 0
+        ? '해외 결제만 있는 파일입니다. 달러 금액이라 자동으로 등록할 수 없어요.'
+        : '카드 내역을 찾지 못했습니다. 카드사에서 받은 엑셀 파일이 맞는지 확인해주세요.',
+    }
   }
 
   // 2. 고정지출·카테고리 매칭, 이전 업로드와 비교
@@ -126,7 +121,7 @@ export async function uploadCardStatement(formData: FormData): Promise<ActionRes
       family_id: familyId,
       card_provider: detectedProvider,
       person_type: personType,
-      statement_month: `${statementMonth}-01`,
+      statement_month: `${mainMonth(parsedRows)}-01`,
       file_name: file.name,
       total_rows: parsedRows.length,
       matched_rows: matchedCount,
@@ -152,7 +147,7 @@ export async function uploadCardStatement(formData: FormData): Promise<ActionRes
   }
 
   revalidatePath('/card-upload')
-  return { success: true, importId: importRecord.id }
+  return { success: true, importId: importRecord.id, skippedOverseas }
 }
 
 /**
@@ -184,18 +179,15 @@ export async function getCardImportDetail(importId: string) {
 }
 
 /**
- * 개별 행 카테고리 수정
+ * 카드 행 카테고리 지정 (같은 가게 여러 건을 한 번에)
  */
-export async function updateCardRowCategory(
-  rowId: string,
-  categoryId: string
-): Promise<ActionResult> {
+export async function updateCardRowsCategory(rowIds: string[], categoryId: string): Promise<ActionResult> {
   const supabase = await createClient()
 
   const { error } = await supabase
     .from('card_statement_rows')
     .update({ category_id: categoryId, is_matched: true })
-    .eq('id', rowId)
+    .in('id', rowIds)
 
   if (error) return { success: false, error: error.message }
   revalidatePath('/card-upload')
@@ -218,9 +210,9 @@ export async function linkCardRow(rowId: string, budgetItemId: string | null, ca
 }
 
 /**
- * 고정지출에 카드 가맹점 키워드 추가
+ * 고정지출의 카드 가맹점 키워드 추가·제거
  */
-export async function addCardKeyword(budgetItemId: string, keyword: string): Promise<ActionResult> {
+export async function setCardKeyword(budgetItemId: string, keyword: string, enabled: boolean): Promise<ActionResult> {
   const supabase = await createClient()
   const { data: item, error: fetchError } = await supabase
     .from('budget_items')
@@ -229,9 +221,10 @@ export async function addCardKeyword(budgetItemId: string, keyword: string): Pro
     .single()
   if (fetchError || !item) return { success: false, error: '고정지출을 찾을 수 없습니다.' }
 
+  const others = (item.card_keywords as string[]).filter((k) => k !== keyword)
   const { error } = await supabase
     .from('budget_items')
-    .update({ card_keywords: [...new Set([...item.card_keywords, keyword])] })
+    .update({ card_keywords: enabled ? [...others, keyword] : others })
     .eq('id', budgetItemId)
   if (error) return { success: false, error: error.message }
 
@@ -291,6 +284,22 @@ export async function saveMappingRule(data: {
 
   if (error) return { success: false, error: error.message }
   revalidatePath('/card-upload')
+  revalidatePath('/settings')
+  return { success: true }
+}
+
+/**
+ * 자동분류 규칙 삭제 (방금 저장한 것을 취소할 때)
+ */
+export async function removeMappingRule(keyword: string, categoryId: string): Promise<ActionResult> {
+  const supabase = await createClient()
+  const { error } = await supabase
+    .from('category_mapping_rules')
+    .delete()
+    .eq('keyword', keyword)
+    .eq('category_id', categoryId)
+
+  if (error) return { success: false, error: error.message }
   revalidatePath('/settings')
   return { success: true }
 }

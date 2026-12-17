@@ -1,4 +1,4 @@
-import type { AssetKind, PersonType } from '@/types'
+import type { AssetKind, CardProvider, PersonType } from '@/types'
 
 export const PERSON_TYPES: PersonType[] = ['공통', '효진', '호영', '정우']
 
@@ -21,6 +21,12 @@ export const PERSON_BG_CLASSES: Record<PersonType, string> = {
   '호영': 'bg-info/10 text-info',
   '정우': 'bg-warm-bg text-warm-dark',
   '공통': 'bg-accent-bg text-accent-dark',
+}
+
+export const CARD_LABELS: Record<CardProvider, string> = {
+  samsung: '삼성카드',
+  kb: '국민카드',
+  other: '카드',
 }
 
 export const CHART_COLORS = [

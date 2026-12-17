@@ -12,9 +12,9 @@ export default async function CardReviewPage({ params }: { params: Promise<{ imp
     getBudgetItems({ type: 'expense' }),
   ])
 
-  if (!importData) {
-    redirect('/card-upload')
-  }
+  if (!importData) redirect('/card-upload')
+  // 이미 등록한 내역은 거래내역에서 본다
+  if (importData.status !== 'reviewing') redirect(`/transactions?month=${importData.statement_month.slice(0, 7)}`)
 
   return <CardReviewClient importData={importData} rows={rows} categories={categories} budgetItems={budgetItems} />
 }
