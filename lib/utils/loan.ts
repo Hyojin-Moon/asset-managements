@@ -6,6 +6,10 @@ export const REPAYMENT_LABELS: Record<RepaymentType, string> = {
   bullet: '만기일시',
 }
 
+export function repaymentLabel(loan: Pick<Loan, 'repayment_type' | 'maturity_month'>): string {
+  return loan.maturity_month ? REPAYMENT_LABELS[loan.repayment_type] : '이자만 납부'
+}
+
 /** 한국 시간 기준 오늘 (YYYY-MM-DD) */
 export function todayKST(): string {
   return new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10)
@@ -31,14 +35,21 @@ export interface ScheduledPayment {
 
 /**
  * 현재 잔액 기준 예상 상환표. 첫 상환은 대출 시작 다음 달이며, 거치기간에는 이자만 낸다.
+ * 만기가 없으면 끝나는 시점을 알 수 없으므로 다음 한 달치 이자만 반환한다.
  * 은행 실제 금액과는 일할 계산·금리 변동으로 차이가 날 수 있다.
  */
 export function buildSchedule(loan: LoanTerms, fromMonth: string): ScheduledPayment[] {
   const start = monthIndex(loan.start_month)
-  const maturity = monthIndex(loan.maturity_month)
   const rate = loan.interest_rate / 100 / 12
   const schedule: ScheduledPayment[] = []
   let balance = loan.current_balance
+
+  if (!loan.maturity_month) {
+    if (balance <= 0) return []
+    const interest = Math.round(balance * rate)
+    return [{ month: monthString(Math.max(monthIndex(fromMonth), start + 1)), principal: 0, interest, total: interest }]
+  }
+  const maturity = monthIndex(loan.maturity_month)
 
   for (let m = Math.max(monthIndex(fromMonth), start + 1); balance > 0; m++) {
     const interest = Math.round(balance * rate)
@@ -68,6 +79,7 @@ export function summarizeLoan(loan: LoanTerms, currentMonth: string, paidThisMon
   return {
     next,
     principalStart,
-    remainingInterest: schedule.reduce((s, p) => s + p.interest, 0),
+    // 만기가 없으면 총 이자를 계산할 수 없다
+    remainingInterest: loan.maturity_month ? schedule.reduce((s, p) => s + p.interest, 0) : null,
   }
 }

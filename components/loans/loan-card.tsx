@@ -8,7 +8,7 @@ import { Modal } from '@/components/ui/modal'
 import { LoanPaymentModal } from './loan-payment-modal'
 import { deleteLoan, deleteLoanPayment, getLoanPayments } from '@/lib/actions/loans'
 import { formatKRW } from '@/lib/utils/format'
-import { REPAYMENT_LABELS, summarizeLoan } from '@/lib/utils/loan'
+import { repaymentLabel, summarizeLoan } from '@/lib/utils/loan'
 import { PERSON_BG_CLASSES, PERSON_EMOJI } from '@/lib/utils/constants'
 import { ChevronDown, ChevronUp, Pencil, Trash2, Check } from 'lucide-react'
 import { toast } from 'sonner'
@@ -75,8 +75,8 @@ export function LoanCard({ loan, currentMonth, paidThisMonth, linkedItem, onEdit
             )}
           </div>
           <p className="text-xs text-muted-foreground">
-            연 {loan.interest_rate}% · {REPAYMENT_LABELS[loan.repayment_type]}
-            {loan.payment_day && ` · 매월 ${loan.payment_day}일`} · {monthLabel(loan.maturity_month)} 만기
+            연 {loan.interest_rate}% · {repaymentLabel(loan)}
+            {loan.payment_day && ` · 매월 ${loan.payment_day}일`} · {loan.maturity_month ? `${monthLabel(loan.maturity_month)} 만기` : '만기 없음'}
           </p>
           {loan.description && <p className="text-xs text-muted-foreground mt-0.5">{loan.description}</p>}
         </div>
@@ -106,7 +106,7 @@ export function LoanCard({ loan, currentMonth, paidThisMonth, linkedItem, onEdit
             <InfoRow label={loan.repayment_type === 'bullet' ? `${monthLabel(principalStart.month)} 만기 상환` : `${monthLabel(principalStart.month)}부터`}
               value={formatKRW(principalStart.total)} sub={loan.repayment_type === 'bullet' ? undefined : '원금 상환 시작'} />
           )}
-          <InfoRow label="남은 이자 예상" value={formatKRW(remainingInterest)} />
+          {remainingInterest !== null && <InfoRow label="남은 이자 예상" value={formatKRW(remainingInterest)} />}
           {linkedItem && <InfoRow label="연결된 고정지출" value={formatKRW(linkedItem.amount)} sub={linkedItem.name} />}
         </dl>
       ) : (

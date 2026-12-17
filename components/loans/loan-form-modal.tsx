@@ -13,10 +13,18 @@ import { PERSON_TYPES, PERSON_EMOJI } from '@/lib/utils/constants'
 import { toast } from 'sonner'
 import type { BudgetItem, Loan, LoanInput, PersonType, RepaymentType } from '@/types'
 
-const TERM_YEARS = [3, 5, 10, 20, 30, 40]
+const TERM_YEARS = [1, 3, 5, 10, 20, 30]
 
 function addYears(month: string, years: number): string {
   return `${Number(month.slice(0, 4)) + years}${month.slice(4)}`
+}
+
+function chipClass(selected: boolean): string {
+  return `px-2.5 py-1 rounded-lg text-xs font-medium border-2 transition-colors ${
+    selected
+      ? 'bg-primary-bg border-primary-light text-primary-dark'
+      : 'bg-surface border-border text-muted-foreground hover:border-border-hover'
+  }`
 }
 
 export function formatAmountInput(value: string): string {
@@ -44,7 +52,8 @@ export function LoanFormModal({ onClose, editLoan, budgetItems }: LoanFormModalP
     interest_rate: editLoan ? String(editLoan.interest_rate) : '',
     repayment_type: editLoan?.repayment_type ?? ('equal_payment' as RepaymentType),
     start_month: editLoan?.start_month.slice(0, 7) ?? todayKST().slice(0, 7),
-    maturity_month: editLoan?.maturity_month.slice(0, 7) ?? '',
+    maturity_month: editLoan?.maturity_month?.slice(0, 7) ?? '',
+    no_maturity: editLoan ? !editLoan.maturity_month : false,
     grace_months: editLoan?.grace_months ? String(editLoan.grace_months) : '',
     payment_day: editLoan?.payment_day ? String(editLoan.payment_day) : '',
     budget_item_id: editLoan?.budget_item_id ?? '',
@@ -65,7 +74,7 @@ export function LoanFormModal({ onClose, editLoan, budgetItems }: LoanFormModalP
       interest_rate: Number(form.interest_rate) || 0,
       repayment_type: form.repayment_type,
       start_month: form.start_month,
-      maturity_month: form.maturity_month,
+      maturity_month: form.no_maturity ? null : form.maturity_month,
       grace_months: form.repayment_type === 'bullet' ? 0 : Number(form.grace_months) || 0,
       payment_day: form.payment_day ? Number(form.payment_day) : null,
       budget_item_id: form.budget_item_id || null,
@@ -101,7 +110,8 @@ export function LoanFormModal({ onClose, editLoan, budgetItems }: LoanFormModalP
           <Input id="payment_day" label="상환일 (선택)" type="number" min="1" max="31" inputMode="numeric" placeholder="25" value={form.payment_day}
             onChange={(e) => update({ payment_day: e.target.value })} />
           <MonthInput id="start_month" label="대출 시작월" value={form.start_month} onChange={(v) => update({ start_month: v })} required />
-          <MonthInput id="maturity_month" label="만기월" value={form.maturity_month} onChange={(v) => update({ maturity_month: v })} required />
+          <MonthInput id="maturity_month" label="만기월" value={form.maturity_month} placeholder={form.no_maturity ? '없음' : undefined}
+            onChange={(v) => update({ maturity_month: v, no_maturity: false })} required={!form.no_maturity} />
         </div>
         <div className="flex items-center gap-1.5 flex-wrap -mt-1">
           <span className="text-xs text-muted-foreground mr-1">대출 기간</span>
@@ -111,20 +121,23 @@ export function LoanFormModal({ onClose, editLoan, budgetItems }: LoanFormModalP
               <button
                 key={years}
                 type="button"
-                onClick={() => update({ maturity_month: maturity })}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium border-2 transition-colors ${
-                  form.maturity_month === maturity
-                    ? 'bg-primary-bg border-primary-light text-primary-dark'
-                    : 'bg-surface border-border text-muted-foreground hover:border-border-hover'
-                }`}
+                onClick={() => update({ maturity_month: maturity, no_maturity: false })}
+                className={chipClass(form.maturity_month === maturity)}
               >
                 {years}년
               </button>
             )
           })}
+          <button
+            type="button"
+            onClick={() => update({ maturity_month: '', no_maturity: true, repayment_type: 'bullet' })}
+            className={chipClass(form.no_maturity)}
+          >
+            없음
+          </button>
         </div>
         <Select id="repayment_type" label="상환 방식" value={form.repayment_type}
-          options={(Object.keys(REPAYMENT_LABELS) as RepaymentType[]).map((v) => ({
+          options={form.no_maturity ? [{ value: 'bullet', label: '이자만 납부 (원금은 원할 때 상환)' }] : (Object.keys(REPAYMENT_LABELS) as RepaymentType[]).map((v) => ({
             value: v, label: v === 'bullet' ? '만기일시 (이자만 내다 만기에 상환)' : REPAYMENT_LABELS[v],
           }))}
           onChange={(e) => update({ repayment_type: e.target.value as RepaymentType })} />

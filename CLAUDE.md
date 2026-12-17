@@ -78,7 +78,7 @@ types/index.ts                     # 모든 공유 타입 (snake_case 필드명,
 - **recurrence**: `'monthly' | 'yearly' | 'one_time'` — 발생 월 판정은 `lib/utils/recurrence.ts`의 `isDueInMonth()`만 사용. yearly는 `effective_from`의 월에 매년 발생하며, 수입/지출 관리 합계에는 ÷12로 포함
 - **월 기반 관리**: `effective_from`/`effective_until` (YYYY-MM-01)로 예산 항목 기간 관리
 - **카드 명세서 흐름**: 엑셀 업로드 → SheetJS 파싱 → `category_mapping_rules` 키워드 자동분류 → 수동 리뷰 → 확정 시 `transactions` 벌크 INSERT
-- **대출**: `loans`/`loan_payments` (스키마: `supabase/add-loans.sql`). 상환 기록·취소는 잔액과 거래내역을 함께 바꾸므로 반드시 RPC `record_loan_payment`/`delete_loan_payment`로만 처리. 예상 상환표는 `lib/utils/loan.ts`
+- **대출**: `loans`/`loan_payments` (스키마: `supabase/add-loans.sql`, `supabase/loans-optional-maturity.sql`). `maturity_month`가 NULL이면 만기 없음(이자만 납부, `bullet`만 허용). 상환 기록·취소는 잔액과 거래내역을 함께 바꾸므로 반드시 RPC `record_loan_payment`/`delete_loan_payment`로만 처리. 예상 상환표는 `lib/utils/loan.ts`
 - **monthly_summaries**: 월별 집계 캐시 테이블 (대시보드/리포트 성능 최적화)
 
 ## Design System (Cute Pastel Theme)

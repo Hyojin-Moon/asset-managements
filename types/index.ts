@@ -298,7 +298,7 @@ export interface Loan {
   interest_rate: number
   repayment_type: RepaymentType
   start_month: string
-  maturity_month: string
+  maturity_month: string | null // null = 만기 없음 (이자만 납부)
   grace_months: number
   payment_day?: number | null
   budget_item_id?: string | null
@@ -325,7 +325,7 @@ export interface LoanInput {
   interest_rate: number
   repayment_type: RepaymentType
   start_month: string // YYYY-MM
-  maturity_month: string // YYYY-MM
+  maturity_month: string | null // YYYY-MM, null = 만기 없음
   grace_months: number
   payment_day: number | null
   budget_item_id: string | null

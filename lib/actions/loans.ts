@@ -11,7 +11,7 @@ function revalidateLoanPages() {
 }
 
 function toRow(data: LoanInput) {
-  return { ...data, start_month: `${data.start_month}-01`, maturity_month: `${data.maturity_month}-01` }
+  return { ...data, start_month: `${data.start_month}-01`, maturity_month: data.maturity_month && `${data.maturity_month}-01` }
 }
 
 function validate(data: LoanInput): string | null {
@@ -19,7 +19,13 @@ function validate(data: LoanInput): string | null {
   if (!(data.principal_amount > 0)) return '대출 금액을 올바르게 입력해주세요.'
   if (!(data.current_balance >= 0) || data.current_balance > data.principal_amount) return '현재 잔액은 대출 금액보다 클 수 없습니다.'
   if (!(data.interest_rate >= 0 && data.interest_rate <= 100)) return '금리를 올바르게 입력해주세요.'
-  if (!data.start_month || !data.maturity_month || data.maturity_month <= data.start_month) return '만기월은 시작월보다 뒤여야 합니다.'
+  if (!data.start_month) return '대출 시작월을 선택해주세요.'
+  if (data.maturity_month === null) {
+    if (data.repayment_type !== 'bullet') return '만기가 없는 대출은 이자만 내는 방식만 선택할 수 있습니다.'
+  } else {
+    if (!data.maturity_month) return "만기월을 선택하거나 '없음'을 눌러주세요."
+    if (data.maturity_month <= data.start_month) return '만기월은 시작월보다 뒤여야 합니다.'
+  }
   if (data.payment_day !== null && !(data.payment_day >= 1 && data.payment_day <= 31)) return '상환일은 1~31 사이로 입력해주세요.'
   return null
 }
