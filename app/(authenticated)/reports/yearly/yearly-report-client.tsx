@@ -40,7 +40,6 @@ export function YearlyReportClient({ initialData }: Props) {
       수입: m.totalIncome,
       지출: m.totalExpense,
       잔액: m.balance,
-      저축: m.savings,
     }
   })
 
@@ -121,7 +120,6 @@ export function YearlyReportClient({ initialData }: Props) {
                   { dataKey: '수입', name: '수입', color: '#7ED4BC' },
                   { dataKey: '지출', name: '지출', color: '#FF85A2' },
                   { dataKey: '잔액', name: '잔액', color: '#B8A9E8' },
-                  { dataKey: '저축', name: '저축', color: '#FFB07A' },
                 ]}
                 height={350}
               />
