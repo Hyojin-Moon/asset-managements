@@ -7,10 +7,11 @@ import type { CSSProperties, ReactNode } from 'react'
 
 interface SortableTableRowProps {
   id: string
+  disabled?: boolean
   children: ReactNode
 }
 
-export function SortableTableRow({ id, children }: SortableTableRowProps) {
+export function SortableTableRow({ id, disabled = false, children }: SortableTableRowProps) {
   const {
     attributes,
     listeners,
@@ -18,7 +19,7 @@ export function SortableTableRow({ id, children }: SortableTableRowProps) {
     transform,
     transition,
     isDragging,
-  } = useSortable({ id })
+  } = useSortable({ id, disabled })
 
   const style: CSSProperties = {
     transform: CSS.Transform.toString(transform),
@@ -31,13 +32,13 @@ export function SortableTableRow({ id, children }: SortableTableRowProps) {
   return (
     <tr ref={setNodeRef} style={style} {...attributes}>
       <td className="py-3 px-1 w-8">
-        <button
+        {!disabled && <button
           {...listeners}
           className="h-8 w-8 rounded-lg flex items-center justify-center text-muted-foreground/50 hover:text-muted-foreground hover:bg-muted cursor-grab active:cursor-grabbing transition-colors touch-none"
           aria-label="드래그하여 순서 변경"
         >
           <GripVertical className="h-4 w-4" />
-        </button>
+        </button>}
       </td>
       {children}
     </tr>
@@ -46,11 +47,12 @@ export function SortableTableRow({ id, children }: SortableTableRowProps) {
 
 interface SortableMobileCardProps {
   id: string
+  disabled?: boolean
   children: ReactNode
   className?: string
 }
 
-export function SortableMobileCard({ id, children, className }: SortableMobileCardProps) {
+export function SortableMobileCard({ id, disabled = false, children, className }: SortableMobileCardProps) {
   const {
     attributes,
     listeners,
@@ -58,7 +60,7 @@ export function SortableMobileCard({ id, children, className }: SortableMobileCa
     transform,
     transition,
     isDragging,
-  } = useSortable({ id })
+  } = useSortable({ id, disabled })
 
   const style: CSSProperties = {
     transform: CSS.Transform.toString(transform),
@@ -69,13 +71,13 @@ export function SortableMobileCard({ id, children, className }: SortableMobileCa
 
   return (
     <div ref={setNodeRef} style={style} {...attributes} className={className}>
-      <button
+      {!disabled && <button
         {...listeners}
         className="shrink-0 h-8 w-6 flex items-center justify-center text-muted-foreground/50 hover:text-muted-foreground cursor-grab active:cursor-grabbing transition-colors touch-none"
         aria-label="드래그하여 순서 변경"
       >
         <GripVertical className="h-4 w-4" />
-      </button>
+      </button>}
       {children}
     </div>
   )

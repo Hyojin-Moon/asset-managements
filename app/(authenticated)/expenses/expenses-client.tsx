@@ -10,11 +10,13 @@ import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
 import { BudgetFormModal } from '@/components/budget/budget-form-modal'
+import { BudgetSortSelect, useBudgetSort } from '@/components/budget/budget-sort-select'
 import { DeleteConfirmModal } from '@/components/budget/delete-confirm-modal'
 import { RecurrenceBadge, MonthlyEquivalent, BudgetTotalBreakdown, budgetTotalLabel } from '@/components/budget/recurrence-info'
 import { SortableTableRow, SortableMobileCard } from '@/components/budget/sortable-budget-row'
 import { formatKRW } from '@/lib/utils/format'
 import { isDueInMonth, summarizeBudget } from '@/lib/utils/recurrence'
+import { sortBudgetItems } from '@/lib/utils/sort'
 import { PERSON_EMOJI } from '@/lib/utils/constants'
 import { generateBudgetTransactions, checkDuplicateBudgetTransactions, updateBudgetItemOrder } from '@/lib/actions/budget'
 import { Modal } from '@/components/ui/modal'
@@ -44,9 +46,12 @@ export function ExpensesClient({ items: initialItems, categories }: { items: Bud
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   )
 
-  const filtered = activeTab === '전체'
-    ? items
-    : items.filter((i) => i.person_type === activeTab)
+  const sort = useBudgetSort()
+  const canDrag = sort === 'manual'
+  const filtered = sortBudgetItems(
+    activeTab === '전체' ? items : items.filter((i) => i.person_type === activeTab),
+    sort
+  )
 
   const summary = summarizeBudget(filtered)
   const selectedInView = filtered.filter((i) => selected.has(i.id))
@@ -138,7 +143,7 @@ export function ExpensesClient({ items: initialItems, categories }: { items: Bud
 
   async function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event
-    if (!over || active.id === over.id) return
+    if (!canDrag || !over || active.id === over.id) return
 
     const oldIndex = filtered.findIndex((i) => i.id === active.id)
     const newIndex = filtered.findIndex((i) => i.id === over.id)
@@ -200,6 +205,8 @@ export function ExpensesClient({ items: initialItems, categories }: { items: Bud
         ))}
       </div>
 
+      {filtered.length > 0 && <BudgetSortSelect />}
+
       {/* Content */}
       {filtered.length === 0 ? (
         <Card>
@@ -249,7 +256,7 @@ export function ExpensesClient({ items: initialItems, categories }: { items: Bud
                   </thead>
                   <tbody>
                     {filtered.map((item) => (
-                      <SortableTableRow key={item.id} id={item.id}>
+                      <SortableTableRow key={item.id} id={item.id} disabled={!canDrag}>
                         <td className="py-3 px-3">
                           <input
                             type="checkbox"
@@ -327,7 +334,7 @@ export function ExpensesClient({ items: initialItems, categories }: { items: Bud
             >
               <SortableContext items={filtered.map((i) => i.id)} strategy={verticalListSortingStrategy}>
                 {filtered.map((item) => (
-                  <SortableMobileCard key={item.id} id={item.id} className="flex items-center gap-2 p-3 rounded-xl bg-muted/50">
+                  <SortableMobileCard key={item.id} id={item.id} disabled={!canDrag} className="flex items-center gap-2 p-3 rounded-xl bg-muted/50">
                     <input
                       type="checkbox"
                       checked={selected.has(item.id)}

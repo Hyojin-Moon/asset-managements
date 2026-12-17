@@ -1,5 +1,6 @@
 import { getTransactions } from '@/lib/actions/transactions'
 import { getCategories } from '@/lib/actions/categories'
+import { parseTransactionSort } from '@/lib/utils/sort'
 import { TransactionsClient } from './transactions-client'
 
 export default async function TransactionsPage({
@@ -18,7 +19,7 @@ export default async function TransactionsPage({
       categoryId: params.category,
       type: params.type as never,
       search: params.search,
-      sort: params.sort === 'name' || params.sort === 'oldest' ? params.sort : 'date',
+      sort: parseTransactionSort(params.sort),
       page,
       pageSize: 30,
     }),

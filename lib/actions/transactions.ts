@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import type { TransactionSort } from '@/lib/utils/sort'
 import type { ActionResult, TransactionType, PersonType, CardProvider } from '@/types'
 
 async function getFamilyId() {
@@ -24,7 +25,7 @@ export async function getTransactions(filters: {
   categoryId?: string
   type?: TransactionType
   search?: string
-  sort?: 'date' | 'oldest' | 'name'
+  sort?: TransactionSort
   page?: number
   pageSize?: number
 }) {
@@ -42,6 +43,12 @@ export async function getTransactions(filters: {
     query = query
       .order('description', { ascending: true })
       .order('transaction_date', { ascending: false })
+  } else if (filters.sort === 'amount_desc' || filters.sort === 'amount_asc') {
+    // id까지 정렬해 같은 금액이 많아도 페이지 간 중복·누락을 막는다
+    query = query
+      .order('amount', { ascending: filters.sort === 'amount_asc' })
+      .order('transaction_date', { ascending: false })
+      .order('id', { ascending: true })
   } else if (filters.sort === 'oldest') {
     query = query
       .order('transaction_date', { ascending: true })

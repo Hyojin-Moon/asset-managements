@@ -14,6 +14,7 @@ import { TransactionForm } from '@/components/transactions/transaction-form'
 import { deleteTransaction, deleteTransactionsByMonth } from '@/lib/actions/transactions'
 import { formatKRW } from '@/lib/utils/format'
 import { formatDate, addMonths, subMonths } from '@/lib/utils/date'
+import { TRANSACTION_SORT_OPTIONS, parseTransactionSort } from '@/lib/utils/sort'
 import { PERSON_TYPES, PERSON_EMOJI } from '@/lib/utils/constants'
 import { Plus, Receipt, Pencil, Trash2, Search, AlertTriangle } from 'lucide-react'
 import { toast } from 'sonner'
@@ -93,8 +94,8 @@ export function TransactionsClient({ transactions, categories, totalCount, curre
   const activeType = searchParams.get('type') || ''
   const activePerson = searchParams.get('person') || ''
   const activeCategory = searchParams.get('category') || ''
-  const sortParam = searchParams.get('sort')
-  const activeSort = sortParam === 'name' || sortParam === 'oldest' ? sortParam : 'date'
+  const activeSort = parseTransactionSort(searchParams.get('sort'))
+  const groupByDate = activeSort === 'date' || activeSort === 'oldest'
 
   return (
     <div>
@@ -177,9 +178,9 @@ export function TransactionsClient({ transactions, categories, totalCount, curre
             className="h-8 rounded-lg border-2 border-border bg-surface px-2 text-xs"
             aria-label="거래 내역 정렬"
           >
-            <option value="date">날짜순 (최신순)</option>
-            <option value="oldest">날짜순 (오래된순)</option>
-            <option value="name">이름순 (가나다순)</option>
+            {TRANSACTION_SORT_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
           </select>
 
           {/* Search */}
@@ -214,7 +215,7 @@ export function TransactionsClient({ transactions, categories, totalCount, curre
         </Card>
       ) : (
         <div className="space-y-4">
-          {activeSort === 'name' ? (
+          {!groupByDate ? (
             <Card className="overflow-hidden p-0">
               <div className="divide-y divide-border/50">
                 {transactions.map((tx) => (
