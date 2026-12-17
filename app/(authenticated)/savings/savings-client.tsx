@@ -21,6 +21,7 @@ import {
 } from '@/lib/actions/savings'
 import { LoanCard } from '@/components/loans/loan-card'
 import { LoanFormModal } from '@/components/loans/loan-form-modal'
+import { cn } from '@/lib/utils/cn'
 import { formatKRW } from '@/lib/utils/format'
 import { PERSON_TYPES, PERSON_EMOJI, PERSON_BG_CLASSES } from '@/lib/utils/constants'
 import { Plus, Pencil, Trash2, PiggyBank, Landmark, ChevronDown, ChevronUp, ArrowDownCircle, ArrowUpCircle } from 'lucide-react'
@@ -140,44 +141,11 @@ export function SavingsClient({ initialAccounts, loans, flow, expenseItems, curr
         ))}
       </div>
 
-      {/* 대출 */}
-      {tab !== '저축' && (
-        <section className="mb-8">
-          {tab === '전체' && <h2 className="text-sm font-semibold text-muted-foreground mb-3">대출</h2>}
-          {loans.length === 0 ? (
-            <Card>
-              <EmptyState
-                icon={<Landmark className="h-12 w-12" />}
-                title="등록한 대출이 없어요"
-                description="대출을 등록하면 남은 원금과 이자를 관리할 수 있어요"
-                action={
-                  <Button size="sm" onClick={() => { setEditLoan(null); setLoanFormOpen(true) }}>
-                    <Plus className="h-4 w-4" /> 추가하기
-                  </Button>
-                }
-              />
-            </Card>
-          ) : (
-            <div className="space-y-4">
-              {loans.map((loan) => (
-                <LoanCard
-                  key={loan.id}
-                  loan={loan}
-                  currentMonth={currentMonth}
-                  paidThisMonth={flow.paidLoanIds.includes(loan.id)}
-                  linkedItem={expenseItems.find((i) => i.id === loan.budget_item_id)}
-                  onEdit={() => { setEditLoan(loan); setLoanFormOpen(true) }}
-                />
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
+      <div className={cn('grid gap-6 items-start', tab === '전체' && 'lg:grid-cols-2')}>
       {/* 저축 */}
       {tab !== '대출' && (
-      <section>
-      {tab === '전체' && <h2 className="text-sm font-semibold text-muted-foreground mb-3">저축</h2>}
+      <section className="min-w-0">
+      <SectionTitle title="저축" count={accounts.length} amount={totalSavings} />
       {/* Account Cards */}
       {accounts.length === 0 ? (
         <Card>
@@ -323,6 +291,41 @@ export function SavingsClient({ initialAccounts, loans, flow, expenseItems, curr
       </section>
       )}
 
+      {/* 대출 */}
+      {tab !== '저축' && (
+        <section className="min-w-0">
+          <SectionTitle title="대출" count={loans.length} amount={totalLoans} />
+          {loans.length === 0 ? (
+            <Card>
+              <EmptyState
+                icon={<Landmark className="h-12 w-12" />}
+                title="등록한 대출이 없어요"
+                description="대출을 등록하면 남은 원금과 이자를 관리할 수 있어요"
+                action={
+                  <Button size="sm" onClick={() => { setEditLoan(null); setLoanFormOpen(true) }}>
+                    <Plus className="h-4 w-4" /> 추가하기
+                  </Button>
+                }
+              />
+            </Card>
+          ) : (
+            <div className="space-y-4">
+              {loans.map((loan) => (
+                <LoanCard
+                  key={loan.id}
+                  loan={loan}
+                  currentMonth={currentMonth}
+                  paidThisMonth={flow.paidLoanIds.includes(loan.id)}
+                  linkedItem={expenseItems.find((i) => i.id === loan.budget_item_id)}
+                  onEdit={() => { setEditLoan(loan); setLoanFormOpen(true) }}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+      </div>
+
       {loanFormOpen && (
         <LoanFormModal
           onClose={() => { setLoanFormOpen(false); setEditLoan(null) }}
@@ -373,6 +376,17 @@ export function SavingsClient({ initialAccounts, loans, flow, expenseItems, curr
           </div>
         </Modal>
       )}
+    </div>
+  )
+}
+
+function SectionTitle({ title, count, amount }: { title: string; count: number; amount: number }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3 mb-3 px-1">
+      <h2 className="font-semibold">
+        {title} <span className="text-xs font-normal text-muted-foreground">{count}건</span>
+      </h2>
+      <span className="text-sm font-semibold">{formatKRW(amount)}</span>
     </div>
   )
 }
