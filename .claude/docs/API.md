@@ -714,7 +714,7 @@ export const budgetItemSchema = z.object({
   categoryId: z.string().uuid().optional(),
   name: z.string().min(1, '항목명을 입력하세요').max(100),
   amount: z.number().positive('금액은 0보다 커야 합니다'),
-  recurrence: z.enum(['monthly', 'one_time']),
+  recurrence: z.enum(['monthly', 'yearly', 'one_time']),
   effectiveFrom: z.string().regex(/^\d{4}-\d{2}$/, 'YYYY-MM 형식'),
   effectiveUntil: z.string().regex(/^\d{4}-\d{2}$/).optional(),
   memo: z.string().max(500).optional(),

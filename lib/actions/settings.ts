@@ -1,5 +1,6 @@
 'use server'
 
+import { recurrenceLabel } from '@/lib/utils/recurrence'
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import type { ActionResult, CategoryMappingRule } from '@/types'
@@ -138,7 +139,7 @@ export async function exportBudgetCSV(): Promise<{ success: boolean; csv?: strin
   const csvRows = rows.map((row) => {
     const catName = (row.expense_categories as { name: string } | null)?.name ?? ''
     const type = row.type === 'income' ? '수입' : '지출'
-    const recurrence = row.recurrence === 'monthly' ? '매월' : '일회성'
+    const recurrence = recurrenceLabel(row)
     const effectiveFrom = row.effective_from?.slice(0, 7) ?? ''
     const effectiveUntil = row.effective_until?.slice(0, 7) ?? ''
     const memo = (row.memo ?? '').replace(/"/g, '""')

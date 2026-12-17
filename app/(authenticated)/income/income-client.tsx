@@ -11,9 +11,11 @@ import { Card } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
 import { BudgetFormModal } from '@/components/budget/budget-form-modal'
 import { DeleteConfirmModal } from '@/components/budget/delete-confirm-modal'
+import { RecurrenceBadge, MonthlyEquivalent, BudgetTotalBreakdown, budgetTotalLabel } from '@/components/budget/recurrence-info'
 import { SortableTableRow, SortableMobileCard } from '@/components/budget/sortable-budget-row'
 import { Modal } from '@/components/ui/modal'
 import { formatKRW } from '@/lib/utils/format'
+import { isDueInMonth, summarizeBudget } from '@/lib/utils/recurrence'
 import { PERSON_EMOJI } from '@/lib/utils/constants'
 import { generateBudgetTransactions, checkDuplicateBudgetTransactions, updateBudgetItemOrder } from '@/lib/actions/budget'
 import { Plus, Pencil, Trash2, TrendingUp, Zap } from 'lucide-react'
@@ -46,7 +48,7 @@ export function IncomeClient({ items: initialItems }: { items: BudgetItem[] }) {
     ? items
     : items.filter((i) => i.person_type === activeTab)
 
-  const total = filtered.reduce((sum, i) => sum + i.amount, 0)
+  const summary = summarizeBudget(filtered)
   const selectedInView = filtered.filter((i) => selected.has(i.id))
 
   function toggleSelect(id: string) {
@@ -77,8 +79,17 @@ export function IncomeClient({ items: initialItems }: { items: BudgetItem[] }) {
       toast.error('거래를 생성할 항목을 선택해주세요')
       return
     }
+    // 매년/일회성 등 이번 달에 발생하지 않는 항목은 제외
+    const ids = selectedInView.filter((i) => isDueInMonth(i, currentMonth)).map((i) => i.id)
+    const notDueCount = selectedInView.length - ids.length
+    if (ids.length === 0) {
+      toast.info('선택한 항목은 이번 달에 해당하지 않습니다')
+      return
+    }
+    if (notDueCount > 0) {
+      toast.info(`이번 달에 해당하지 않는 ${notDueCount}건은 제외했습니다`)
+    }
     setGenerating(true)
-    const ids = selectedInView.map((i) => i.id)
 
     // 중복 체크
     const { duplicateIds, newIds } = await checkDuplicateBudgetTransactions(currentMonth, ids)
@@ -251,19 +262,12 @@ export function IncomeClient({ items: initialItems }: { items: BudgetItem[] }) {
                         <td className="py-3 px-3 font-medium">
                           <div className="flex items-center gap-2">
                             <span>{item.name}</span>
-                            {item.auto_generate && (
-                              <span
-                                className="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 bg-accent-bg text-accent-dark text-[10px] font-semibold shrink-0"
-                                title="매월 자동 등록"
-                              >
-                                <Zap className="h-2.5 w-2.5" />
-                                매월
-                              </span>
-                            )}
+                            <RecurrenceBadge item={item} />
                           </div>
                         </td>
                         <td className="py-3 px-3 text-right font-semibold text-accent-dark">
                           {formatKRW(item.amount)}
+                          <MonthlyEquivalent item={item} />
                         </td>
                         <td className="py-3 px-3 text-muted-foreground">{item.effective_from.slice(0, 7)}</td>
                         <td className="py-3 px-3 text-muted-foreground">{item.effective_until?.slice(0, 7) || '-'}</td>
@@ -289,9 +293,11 @@ export function IncomeClient({ items: initialItems }: { items: BudgetItem[] }) {
                   <tfoot>
                     <tr className="border-t-2 border-border">
                       <td colSpan={2} />
-                      <td colSpan={2} className="py-3 px-3 font-semibold">합계</td>
-                      <td className="py-3 px-3 text-right font-bold text-accent-dark">{formatKRW(total)}</td>
-                      <td colSpan={3} />
+                      <td colSpan={2} className="py-3 px-3 font-semibold align-top">{budgetTotalLabel(summary)}</td>
+                      <td colSpan={4} className="py-3 px-3 font-bold text-accent-dark">
+                        {formatKRW(summary.average)}
+                        <BudgetTotalBreakdown summary={summary} />
+                      </td>
                     </tr>
                   </tfoot>
                 </table>
@@ -323,22 +329,17 @@ export function IncomeClient({ items: initialItems }: { items: BudgetItem[] }) {
                           {PERSON_EMOJI[item.person_type]} {item.person_type}
                         </Badge>
                         <span className="font-medium text-sm truncate">{item.name}</span>
-                        {item.auto_generate && (
-                          <span
-                            className="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 bg-accent-bg text-accent-dark text-[10px] font-semibold shrink-0"
-                            title="매월 자동 등록"
-                          >
-                            <Zap className="h-2.5 w-2.5" />
-                            매월
-                          </span>
-                        )}
+                        <RecurrenceBadge item={item} />
                       </div>
                       <div className="text-xs text-muted-foreground">
                         {item.effective_from.slice(0, 7)} ~ {item.effective_until?.slice(0, 7) || '무기한'}
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className="font-semibold text-sm text-accent-dark">{formatKRW(item.amount)}</span>
+                      <div className="font-semibold text-sm text-right text-accent-dark">
+                        {formatKRW(item.amount)}
+                        <MonthlyEquivalent item={item} />
+                      </div>
                       <button
                         onClick={() => { setEditItem(item); setFormOpen(true) }}
                         className="h-8 w-8 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted transition-colors"
@@ -350,9 +351,12 @@ export function IncomeClient({ items: initialItems }: { items: BudgetItem[] }) {
                 ))}
               </SortableContext>
             </DndContext>
-            <div className="flex justify-between items-center pt-3 border-t-2 border-border px-3">
-              <span className="font-semibold text-sm">합계</span>
-              <span className="font-bold text-accent-dark">{formatKRW(total)}</span>
+            <div className="flex justify-between items-start gap-3 pt-3 border-t-2 border-border px-3">
+              <span className="font-semibold text-sm shrink-0">{budgetTotalLabel(summary)}</span>
+              <div className="font-bold text-right text-accent-dark">
+                {formatKRW(summary.average)}
+                <BudgetTotalBreakdown summary={summary} />
+              </div>
             </div>
           </div>
         </Card>

@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { isDueInMonth } from '@/lib/utils/recurrence'
 import type { ActionResult, TransactionType, PersonType, RecurrenceType } from '@/types'
 
 export async function getBudgetItems(filters?: {
@@ -40,7 +41,10 @@ export async function getBudgetItems(filters?: {
     return []
   }
 
-  return (data ?? []).map((item) => ({
+  const month = filters?.month
+  const rows = (data ?? []).filter((item) => !month || isDueInMonth(item, month))
+
+  return rows.map((item) => ({
     ...item,
     category_name: (item.expense_categories as { name: string } | null)?.name ?? null,
   }))
@@ -224,14 +228,17 @@ export async function generateBudgetTransactions(
   const { data: { user } } = await supabase.auth.getUser()
 
   // 선택된 ID에 해당하는 활성 예산항목 조회
-  const { data: budgetItems, error: fetchError } = await supabase
+  const { data: fetchedItems, error: fetchError } = await supabase
     .from('budget_items')
     .select('*')
     .in('id', budgetItemIds)
     .eq('is_active', true)
 
   if (fetchError) return { success: false, created: 0, skipped: 0, error: fetchError.message }
-  if (!budgetItems || budgetItems.length === 0) return { success: true, created: 0, skipped: 0 }
+
+  // 해당 월에 발생하는 항목만 생성 (매년 항목은 결제월에만)
+  const budgetItems = (fetchedItems ?? []).filter((b) => isDueInMonth(b, month))
+  if (budgetItems.length === 0) return { success: true, created: 0, skipped: 0 }
 
   // 이미 생성된 거래 확인 (같은 budget_item_id + 같은 월)
   const [gy, gm] = month.split('-').map(Number)

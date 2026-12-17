@@ -1,7 +1,7 @@
 // ===== ENUM Types =====
 export type PersonType = '효진' | '호영' | '정우' | '공통'
 export type TransactionType = 'income' | 'expense'
-export type RecurrenceType = 'monthly' | 'one_time'
+export type RecurrenceType = 'monthly' | 'yearly' | 'one_time'
 export type CardProvider = 'samsung' | 'kb' | 'other'
 
 // ===== Action Result =====

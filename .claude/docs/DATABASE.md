@@ -16,7 +16,7 @@ CREATE TYPE person_type AS ENUM ('효진', '호영', '정우', '공통');
 CREATE TYPE transaction_type AS ENUM ('income', 'expense');
 
 -- 반복 타입
-CREATE TYPE recurrence_type AS ENUM ('monthly', 'one_time');
+CREATE TYPE recurrence_type AS ENUM ('monthly', 'yearly', 'one_time');
 
 -- 카드사
 CREATE TYPE card_provider AS ENUM ('samsung', 'kb', 'other');

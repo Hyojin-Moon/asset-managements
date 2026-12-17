@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { isDueInMonth } from '@/lib/utils/recurrence'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -28,7 +29,7 @@ export async function GET(request: Request) {
   const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
   const monthEnd = `${month}-${String(lastDay).padStart(2, '0')}`
 
-  const { data: budgetItems, error: fetchError } = await supabase
+  const { data: fetchedItems, error: fetchError } = await supabase
     .from('budget_items')
     .select('*')
     .eq('is_active', true)
@@ -40,7 +41,10 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: fetchError.message }, { status: 500 })
   }
 
-  if (!budgetItems || budgetItems.length === 0) {
+  // 매년 항목은 결제월에만, 일회성 항목은 시작월에만 생성
+  const budgetItems = (fetchedItems ?? []).filter((b) => isDueInMonth(b, month))
+
+  if (budgetItems.length === 0) {
     return NextResponse.json({ success: true, month, created: 0, skipped: 0 })
   }
 

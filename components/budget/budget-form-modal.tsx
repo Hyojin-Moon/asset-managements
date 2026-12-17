@@ -10,7 +10,7 @@ import { MonthInput } from '@/components/ui/month-input'
 import { createBudgetItem, updateBudgetItem } from '@/lib/actions/budget'
 import { PERSON_TYPES } from '@/lib/utils/constants'
 import { toast } from 'sonner'
-import type { TransactionType, PersonType, BudgetItem, ExpenseCategory } from '@/types'
+import type { TransactionType, PersonType, RecurrenceType, BudgetItem, ExpenseCategory } from '@/types'
 
 interface BudgetFormModalProps {
   open: boolean
@@ -48,7 +48,7 @@ export function BudgetFormModal({ open, onClose, type, editItem, categories }: B
       category_id: '',
       name: '',
       amount: '',
-      recurrence: 'monthly' as 'monthly' | 'one_time',
+      recurrence: 'monthly' as RecurrenceType,
       effective_from: new Date().toISOString().slice(0, 7),
       effective_until: '',
       memo: '',
@@ -73,7 +73,7 @@ export function BudgetFormModal({ open, onClose, type, editItem, categories }: B
       category_id: form.category_id || undefined,
       name: form.name,
       amount,
-      recurrence: form.recurrence as 'monthly' | 'one_time',
+      recurrence: form.recurrence,
       effective_from: form.effective_from,
       effective_until: form.effective_until || undefined,
       memo: form.memo || undefined,
@@ -99,8 +99,16 @@ export function BudgetFormModal({ open, onClose, type, editItem, categories }: B
   const categoryOptions = (categories ?? []).map((c) => ({ value: c.id, label: c.name }))
   const recurrenceOptions = [
     { value: 'monthly', label: '매월' },
+    { value: 'yearly', label: '매년' },
     { value: 'one_time', label: '일회성' },
   ]
+
+  const startLabel = { monthly: '시작월', yearly: '첫 결제월', one_time: '해당월' }[form.recurrence]
+  const autoLabel = {
+    monthly: '매월',
+    yearly: `매년 ${Number(form.effective_from.slice(5, 7))}월에`,
+    one_time: '해당월에',
+  }[form.recurrence]
 
   return (
     <Modal open={open} onClose={onClose} title={title}>
@@ -152,13 +160,13 @@ export function BudgetFormModal({ open, onClose, type, editItem, categories }: B
           label="반복"
           options={recurrenceOptions}
           value={form.recurrence}
-          onChange={(e) => setForm({ ...form, recurrence: e.target.value as 'monthly' | 'one_time' })}
+          onChange={(e) => setForm({ ...form, recurrence: e.target.value as RecurrenceType })}
         />
 
         <div className="grid grid-cols-2 gap-3">
           <MonthInput
             id="effective_from"
-            label="시작월"
+            label={startLabel}
             value={form.effective_from}
             onChange={(v) => setForm({ ...form, effective_from: v })}
             required
@@ -189,9 +197,9 @@ export function BudgetFormModal({ open, onClose, type, editItem, categories }: B
             className="h-4 w-4 rounded accent-accent"
           />
           <div className="flex-1">
-            <span className="text-sm font-medium">거래내역에 매월 추가하기</span>
+            <span className="text-sm font-medium">거래내역에 {autoLabel} 추가하기</span>
             <p className="text-xs text-muted-foreground mt-0.5">
-              체크하면 해당 항목이 매월 거래내역에 자동으로 추가됩니다
+              체크하면 해당 항목이 {autoLabel} 거래내역에 자동으로 추가됩니다
             </p>
           </div>
         </label>
