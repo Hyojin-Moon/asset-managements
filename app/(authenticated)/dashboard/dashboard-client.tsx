@@ -13,7 +13,8 @@ import {
   TrendingUp, TrendingDown, Wallet,
   ArrowRight, PiggyBank,
 } from 'lucide-react'
-import type { Transaction, SavingsAccount, PersonType } from '@/types'
+import { AssetSummary } from '@/components/assets/asset-summary'
+import type { Asset, Loan, Transaction, SavingsAccount, PersonType } from '@/types'
 
 interface DashboardProps {
   initialMonth: string
@@ -28,6 +29,8 @@ interface DashboardProps {
   budgetIncome: number
   budgetExpense: number
   savingsAccounts: SavingsAccount[]
+  assets: Asset[]
+  loans: Loan[]
 }
 
 export function DashboardClient({
@@ -37,6 +40,8 @@ export function DashboardClient({
   budgetIncome,
   budgetExpense,
   savingsAccounts,
+  assets,
+  loans,
 }: DashboardProps) {
   const [y, m] = initialMonth.split('-').map(Number)
   const [currentDate, setCurrentDate] = useState(new Date(y, m - 1, 1))
@@ -203,7 +208,7 @@ export function DashboardClient({
             <CardTitle>
               <span className="flex items-center gap-2">
                 <PiggyBank className="h-4 w-4 text-warm" />
-                저축 현황
+                자산 현황
               </span>
             </CardTitle>
             <Link href="/savings" className="flex items-center gap-1 text-xs text-primary font-medium hover:text-primary-dark transition-colors">
@@ -211,6 +216,11 @@ export function DashboardClient({
             </Link>
           </CardHeader>
           <CardContent>
+            {(savingsAccounts.length > 0 || assets.length > 0 || loans.length > 0) && (
+              <div className="mb-5">
+                <AssetSummary accounts={savingsAccounts} assets={assets} loans={loans} />
+              </div>
+            )}
             {savingsAccounts.length === 0 ? (
               <EmptyBox emoji="🏦" text="저축 계좌를 등록해보세요" />
             ) : (

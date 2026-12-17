@@ -39,6 +39,7 @@ export async function saveAsset(id: string | null, data: AssetInput): Promise<Ac
   if (error) return { success: false, error: error.message }
 
   revalidatePath('/savings')
+  revalidatePath('/dashboard')
   return { success: true }
 }
 
@@ -48,6 +49,7 @@ export async function deleteAsset(id: string): Promise<ActionResult> {
   if (error) return { success: false, error: error.message }
 
   revalidatePath('/savings')
+  revalidatePath('/dashboard')
   return { success: true }
 }
 
