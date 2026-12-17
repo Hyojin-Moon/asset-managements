@@ -8,7 +8,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { uploadCardStatement } from '@/lib/actions/card-upload'
 import { CARD_LABELS, PERSON_EMOJI } from '@/lib/utils/constants'
 import { cn } from '@/lib/utils/cn'
-import { ChevronRight, FileSpreadsheet, Loader2, Upload } from 'lucide-react'
+import { ChevronLeft, ChevronRight, FileSpreadsheet, Loader2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 import type { CardStatementImport, PersonType } from '@/types'
 
@@ -131,25 +131,66 @@ export function CardUploadClient({ history }: { history: CardStatementImport[] }
         </CardContent>
       </Card>
 
-      {done.length > 0 && (
-        <section className="mt-8">
-          <h2 className="mb-2 px-1 text-sm font-semibold text-muted-foreground">등록한 내역</h2>
-          <Card className="overflow-hidden p-0 divide-y divide-border/60">
-            {done.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => router.push(`/transactions?month=${item.statement_month.slice(0, 7)}`)}
-                className="flex w-full items-center justify-between px-4 py-3 text-left text-sm hover:bg-surface-hover transition-colors"
-              >
-                <ImportLabel item={item} />
-                <ChevronRight className="h-4 w-4 text-muted-foreground" />
-              </button>
-            ))}
-          </Card>
-        </section>
-      )}
+      {done.length > 0 && <UploadCalendar imports={done} />}
     </div>
+  )
+}
+
+/** 한 해를 12칸으로 보여준다. 내역이 쌓여도 길어지지 않고 빠진 달이 드러난다 */
+function UploadCalendar({ imports }: { imports: CardStatementImport[] }) {
+  const router = useRouter()
+  const years = imports.map((item) => Number(item.statement_month.slice(0, 4)))
+  const firstYear = Math.min(...years)
+  const lastYear = Math.max(...years)
+  const [year, setYear] = useState(lastYear)
+
+  // 달마다 사람별 건수 (한 달에 여러 번 올렸으면 합친다)
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const key = `${year}-${String(i + 1).padStart(2, '0')}`
+    const counts = new Map<PersonType, number>()
+    for (const item of imports) {
+      if (!item.statement_month.startsWith(key)) continue
+      counts.set(item.person_type, (counts.get(item.person_type) ?? 0) + item.total_rows)
+    }
+    return { key, month: i + 1, counts: [...counts] }
+  })
+
+  return (
+    <section className="mt-8">
+      <div className="mb-2 flex items-center justify-between px-1">
+        <h2 className="text-sm font-semibold text-muted-foreground">등록한 내역</h2>
+        <div className="flex items-center gap-1 text-sm font-semibold tabular-nums">
+          <button type="button" onClick={() => setYear(year - 1)} disabled={year <= firstYear} aria-label="이전 해" className="h-8 w-8 flex items-center justify-center rounded-lg hover:bg-muted disabled:opacity-30">
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          {year}년
+          <button type="button" onClick={() => setYear(year + 1)} disabled={year >= lastYear} aria-label="다음 해" className="h-8 w-8 flex items-center justify-center rounded-lg hover:bg-muted disabled:opacity-30">
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+        {months.map(({ key, month, counts }) => counts.length === 0 ? (
+          <div key={key} className="min-h-20 rounded-2xl border-2 border-dashed border-border px-3 py-2.5 text-sm text-muted-foreground/60">
+            {month}월
+          </div>
+        ) : (
+          <button
+            key={key}
+            type="button"
+            onClick={() => router.push(`/transactions?month=${key}`)}
+            className="flex min-h-20 flex-col rounded-2xl border-2 border-border bg-surface px-3 py-2.5 text-left hover:border-primary-light transition-colors"
+          >
+            <span className="text-sm font-semibold">{month}월</span>
+            {counts.map(([person, count]) => (
+              <span key={person} className="mt-1 flex w-full justify-between text-xs text-muted-foreground tabular-nums">
+                <span>{PERSON_EMOJI[person]} {person}</span><span>{count}건</span>
+              </span>
+            ))}
+          </button>
+        ))}
+      </div>
+    </section>
   )
 }
 

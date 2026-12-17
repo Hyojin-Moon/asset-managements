@@ -344,7 +344,6 @@ export async function getCardImportHistory() {
     .from('card_statement_imports')
     .select('*')
     .order('created_at', { ascending: false })
-    .limit(20)
 
   if (error) {
     console.error('getCardImportHistory error:', error)
