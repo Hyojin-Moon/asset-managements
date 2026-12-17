@@ -4,7 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import * as XLSX from 'xlsx'
 import { parseCardStatement } from '@/lib/parsers/card-parser'
-import { matchBudgetItem } from '@/lib/utils/card-match'
+import { matchBudgetItem, matchCategory } from '@/lib/utils/card-match'
 import type { ActionResult, CardProvider, PersonType } from '@/types'
 
 async function getFamilyId() {
@@ -102,7 +102,7 @@ export async function uploadCardStatement(formData: FormData): Promise<ActionRes
     else if (registeredRow && row.status === 'partial' && registeredAmounts.get(registeredRow.id) !== row.amount) excludeReason = 'partial'
     else if (previous.length > 0 && hasLivePrevious) excludeReason = 'duplicate'
 
-    const categoryId = item?.category_id ?? matchMerchant(row.merchantName, rules ?? [])
+    const categoryId = item?.category_id ?? matchCategory(row.merchantName, rules ?? [])
     return {
       transaction_date: row.transactionDate,
       merchant_name: row.merchantName,
@@ -153,22 +153,6 @@ export async function uploadCardStatement(formData: FormData): Promise<ActionRes
 
   revalidatePath('/card-upload')
   return { success: true, importId: importRecord.id }
-}
-
-/**
- * 가맹점명으로 카테고리 매칭
- */
-function matchMerchant(
-  merchantName: string,
-  rules: { keyword: string; category_id: string; priority: number }[]
-): string | null {
-  const lower = merchantName.toLowerCase()
-  for (const rule of rules) {
-    if (lower.includes(rule.keyword.toLowerCase())) {
-      return rule.category_id
-    }
-  }
-  return null
 }
 
 /**
