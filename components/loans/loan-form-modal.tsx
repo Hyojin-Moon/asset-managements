@@ -13,7 +13,7 @@ import { PERSON_TYPES, PERSON_EMOJI } from '@/lib/utils/constants'
 import { toast } from 'sonner'
 import type { BudgetItem, Loan, LoanInput, PersonType, RepaymentType } from '@/types'
 
-const TERM_YEARS = [1, 3, 5, 10, 20, 30, 40]
+const TERM_YEARS = [3, 5, 10, 20, 30, 40]
 
 function addYears(month: string, years: number): string {
   return `${Number(month.slice(0, 4)) + years}${month.slice(4)}`
@@ -84,11 +84,13 @@ export function LoanFormModal({ onClose, editLoan, budgetItems }: LoanFormModalP
   return (
     <Modal open onClose={onClose} title={editLoan ? '대출 수정' : '대출 추가'}>
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <div className="grid grid-cols-[1fr_8rem] gap-3">
         <Input id="loan_name" label="대출명" placeholder="예: 주택담보대출" value={form.name}
           onChange={(e) => update({ name: e.target.value })} required />
         <Select id="loan_person" label="인물" value={form.person_type}
           options={PERSON_TYPES.map((p) => ({ value: p, label: `${PERSON_EMOJI[p]} ${p}` }))}
           onChange={(e) => update({ person_type: e.target.value as PersonType })} />
+        </div>
         <div className="grid grid-cols-2 gap-3">
           <Input id="principal_amount" label="대출 금액 (원)" inputMode="numeric" placeholder="0" value={form.principal_amount}
             onChange={(e) => update({ principal_amount: formatAmountInput(e.target.value) })} required />

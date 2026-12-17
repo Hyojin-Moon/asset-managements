@@ -37,14 +37,17 @@ export function Modal({ open, onClose, title, children, className }: ModalProps)
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 overflow-y-auto">
       {/* Backdrop */}
       <div
-        className="absolute inset-0 bg-foreground/20 backdrop-blur-sm animate-in fade-in"
-        onClick={onClose}
+        className="fixed inset-0 bg-foreground/20 backdrop-blur-sm animate-in fade-in"
       />
 
-      {/* Modal content */}
+      {/* 화면보다 긴 모달은 바깥 영역째 스크롤한다 (내부 달력이 잘리지 않도록) */}
+      <div
+        className="relative flex min-h-full items-center justify-center p-4"
+        onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}
+      >
       <div
         className={cn(
           'relative z-10 w-full max-w-md rounded-2xl border-2 border-border bg-surface p-6 shadow-float',
@@ -66,6 +69,7 @@ export function Modal({ open, onClose, title, children, className }: ModalProps)
         )}
 
         {children}
+      </div>
       </div>
     </div>
   )
