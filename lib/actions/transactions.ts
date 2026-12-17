@@ -2,7 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
-import type { ActionResult, TransactionType, PersonType, CardProvider } from '@/types'
+import type { ActionResult, TransactionType, PersonType, CardProvider, IncomeKind, Transaction } from '@/types'
 
 async function getFamilyId() {
   const supabase = await createClient()
@@ -75,6 +75,23 @@ export async function getRecentTransactions(limit: number = 5, month?: string) {
   }))
 }
 
+/** 고정 수입이 아닌 '그 외 들어온 돈' 전체 (최근 순) */
+export async function getOtherIncomes(): Promise<Transaction[]> {
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('transactions')
+    .select('*')
+    .not('income_kind', 'is', null)
+    .order('transaction_date', { ascending: false })
+    .order('created_at', { ascending: false })
+
+  if (error) {
+    console.error('getOtherIncomes error:', error)
+    return []
+  }
+  return data ?? []
+}
+
 export async function createTransaction(data: {
   type: TransactionType
   category_id?: string
@@ -84,6 +101,7 @@ export async function createTransaction(data: {
   transaction_date: string
   is_emergency?: boolean
   card_provider?: CardProvider
+  income_kind?: IncomeKind
   memo?: string
 }): Promise<ActionResult> {
   const supabase = await createClient()
@@ -102,6 +120,7 @@ export async function createTransaction(data: {
     transaction_date: data.transaction_date,
     is_emergency: data.is_emergency ?? false,
     card_provider: data.card_provider || null,
+    income_kind: data.type === 'income' ? data.income_kind ?? null : null,
     memo: data.memo || null,
     created_by: user?.id,
   })
@@ -110,6 +129,7 @@ export async function createTransaction(data: {
 
   revalidatePath('/transactions')
   revalidatePath('/dashboard')
+  revalidatePath('/income')
   return { success: true }
 }
 
@@ -124,6 +144,7 @@ export async function updateTransaction(
     transaction_date?: string
     is_emergency?: boolean
     card_provider?: CardProvider | null
+    income_kind?: IncomeKind | null
     memo?: string | null
   }
 ): Promise<ActionResult> {
@@ -138,6 +159,7 @@ export async function updateTransaction(
   if (data.transaction_date !== undefined) updateData.transaction_date = data.transaction_date
   if (data.is_emergency !== undefined) updateData.is_emergency = data.is_emergency
   if (data.card_provider !== undefined) updateData.card_provider = data.card_provider || null
+  if (data.income_kind !== undefined) updateData.income_kind = data.income_kind
   if (data.memo !== undefined) updateData.memo = data.memo
 
   const { error } = await supabase
@@ -149,6 +171,7 @@ export async function updateTransaction(
 
   revalidatePath('/transactions')
   revalidatePath('/dashboard')
+  revalidatePath('/income')
   return { success: true }
 }
 
@@ -164,6 +187,7 @@ export async function deleteTransaction(id: string): Promise<ActionResult> {
 
   revalidatePath('/transactions')
   revalidatePath('/dashboard')
+  revalidatePath('/income')
   return { success: true }
 }
 
@@ -181,6 +205,7 @@ export async function updateTransactionsCategory(ids: string[], categoryId: stri
 
   revalidatePath('/transactions')
   revalidatePath('/dashboard')
+  revalidatePath('/income')
   const failed = results.find((r) => r.error)
   return failed?.error ? { success: false, error: failed.error.message } : { success: true }
 }
@@ -192,6 +217,7 @@ export async function deleteTransactions(ids: string[]): Promise<ActionResult> {
 
   revalidatePath('/transactions')
   revalidatePath('/dashboard')
+  revalidatePath('/income')
   const failed = results.find((r) => r.error)
   return failed?.error ? { success: false, error: failed.error.message } : { success: true }
 }
@@ -214,6 +240,7 @@ export async function deleteTransactionsByMonth(month: string): Promise<ActionRe
 
   revalidatePath('/transactions')
   revalidatePath('/dashboard')
+  revalidatePath('/income')
   return { success: true }
 }
 

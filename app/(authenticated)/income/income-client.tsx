@@ -16,11 +16,12 @@ import { PERSON_EMOJI } from '@/lib/utils/constants'
 import { generateBudgetTransactions, checkDuplicateBudgetTransactions, updateBudgetItemOrder } from '@/lib/actions/budget'
 import { Plus, TrendingUp, Zap } from 'lucide-react'
 import { toast } from 'sonner'
-import type { BudgetItem, PersonType } from '@/types'
+import { OtherIncomeSection } from './other-income-section'
+import type { BudgetItem, PersonType, Transaction } from '@/types'
 
 const TABS: (PersonType | '전체')[] = ['전체', '공통', '효진', '호영']
 
-export function IncomeClient({ items: initialItems }: { items: BudgetItem[] }) {
+export function IncomeClient({ items: initialItems, otherIncomes }: { items: BudgetItem[]; otherIncomes: Transaction[] }) {
   const [items, setItems] = useState(initialItems)
   const [activeTab, setActiveTab] = useState<PersonType | '전체'>('전체')
   const [formOpen, setFormOpen] = useState(false)
@@ -144,7 +145,7 @@ export function IncomeClient({ items: initialItems }: { items: BudgetItem[] }) {
     <div>
       <Header
         title="수입 관리"
-        description="고정 수입 항목을 관리합니다"
+        description="매달 들어오는 고정 수입과 그 외에 들어온 돈을 관리합니다"
         action={
           <div className="flex gap-2">
             <Button
@@ -156,7 +157,7 @@ export function IncomeClient({ items: initialItems }: { items: BudgetItem[] }) {
               {generating ? '생성 중...' : `거래 생성 (${selectedInView.length})`}
             </Button>
             <Button onClick={() => { setEditItem(null); setFormOpen(true) }}>
-              <Plus className="h-4 w-4" /> 추가
+              <Plus className="h-4 w-4" /> 고정 수입
             </Button>
           </div>
         }
@@ -179,6 +180,7 @@ export function IncomeClient({ items: initialItems }: { items: BudgetItem[] }) {
         ))}
       </div>
 
+      <h2 className="mb-3 text-base font-bold">고정 수입</h2>
       {filtered.length > 0 && <BudgetSortSelect />}
 
       {/* Content */}
@@ -208,6 +210,10 @@ export function IncomeClient({ items: initialItems }: { items: BudgetItem[] }) {
           onDelete={(item) => setDeleteItem({ id: item.id, name: item.name })}
         />
       )}
+
+      <OtherIncomeSection
+        incomes={activeTab === '전체' ? otherIncomes : otherIncomes.filter((i) => i.person_type === activeTab)}
+      />
 
       {/* Modals */}
       {formOpen && (

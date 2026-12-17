@@ -32,6 +32,9 @@ export interface BudgetItem {
   updated_at: string
 }
 
+/** 고정 수입이 아닌 '그 외 들어온 돈'의 종류 */
+export type IncomeKind = 'allowance' | 'event' | 'bonus' | 'refund' | 'other'
+
 export interface Transaction {
   id: string
   family_id: string
@@ -46,6 +49,7 @@ export interface Transaction {
   card_provider?: CardProvider | null
   card_statement_row_id?: string | null
   budget_item_id?: string | null
+  income_kind?: IncomeKind | null
   memo?: string | null
   created_by?: string | null
   created_at: string

@@ -75,6 +75,7 @@ types/index.ts                     # 모든 공유 타입 (snake_case 필드명,
 
 - **person_type**: `'효진' | '호영' | '정우' | '공통'` — 모든 데이터가 인물별로 구분됨
 - **금액**: 원(KRW) 단위 정수 (`INTEGER`). UI에서 `formatKRW()` 또는 `formatKRWShort()`로 포맷
+- **그 외 들어온 돈**: 용돈·경조사·상여처럼 불규칙한 수입은 `budget_items`가 아니라 `transactions.income_kind`로 구분 (스키마: `supabase/add-income-kind.sql`). NULL이면 고정 수입. 월 예상 수입 합계에는 넣지 않음
 - **recurrence**: `'monthly' | 'yearly' | 'one_time'` — 발생 월 판정은 `lib/utils/recurrence.ts`의 `isDueInMonth()`만 사용. yearly는 `effective_from`의 월에 매년 발생하며, 수입/지출 관리 합계에는 ÷12로 포함
 - **월 기반 관리**: `effective_from`/`effective_until` (YYYY-MM-01)로 예산 항목 기간 관리
 - **카드 명세서 흐름**: 엑셀 업로드 → SheetJS 파싱 → `category_mapping_rules` 키워드 자동분류 (설정 > 카테고리 수정에서 관리, '편의점' 같은 종류 이름은 `lib/utils/merchant-groups.ts`에서 브랜드로 펼침) → 검토 화면(확인할 것만 위로, 기준은 `lib/utils/card-review.ts`) → 등록은 RPC `confirm_card_import` (스키마: `supabase/card-matching.sql`). 취소 줄은 승인번호로 원래 승인과 짝지어 제외(`lib/parsers/cancellations.ts`), 이미 올린 승인번호는 중복 제외, `budget_items.card_keywords`에 맞는 가맹점은 그 달 고정지출 거래를 실제 금액으로 교체(`lib/utils/card-match.ts`)

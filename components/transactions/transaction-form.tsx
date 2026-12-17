@@ -6,9 +6,9 @@ import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { DateInput } from '@/components/ui/date-input'
 import { createTransaction, updateTransaction } from '@/lib/actions/transactions'
-import { PERSON_TYPES } from '@/lib/utils/constants'
+import { INCOME_KINDS, PERSON_TYPES } from '@/lib/utils/constants'
 import { toast } from 'sonner'
-import type { Transaction, TransactionType, PersonType, ExpenseCategory } from '@/types'
+import type { Transaction, TransactionType, PersonType, ExpenseCategory, IncomeKind } from '@/types'
 
 interface TransactionFormProps {
   categories: ExpenseCategory[]
@@ -32,6 +32,7 @@ export function TransactionForm({ categories, editItem, onSuccess, onCancel, def
         transaction_date: editItem.transaction_date,
         is_emergency: editItem.is_emergency,
         card_provider: editItem.card_provider || '',
+        income_kind: editItem.income_kind || '',
         memo: editItem.memo || '',
       }
     }
@@ -44,6 +45,7 @@ export function TransactionForm({ categories, editItem, onSuccess, onCancel, def
       transaction_date: new Date().toISOString().slice(0, 10),
       is_emergency: false,
       card_provider: '',
+      income_kind: '',
       memo: '',
     }
   })
@@ -68,11 +70,12 @@ export function TransactionForm({ categories, editItem, onSuccess, onCancel, def
       transaction_date: form.transaction_date,
       is_emergency: form.is_emergency,
       card_provider: form.card_provider ? (form.card_provider as 'samsung' | 'kb' | 'other') : undefined,
+      income_kind: form.type === 'income' && form.income_kind ? (form.income_kind as IncomeKind) : undefined,
       memo: form.memo || undefined,
     }
 
     const result = isEdit
-      ? await updateTransaction(editItem!.id, payload)
+      ? await updateTransaction(editItem!.id, { ...payload, income_kind: payload.income_kind ?? null })
       : await createTransaction(payload)
 
     if (result.success) {
@@ -139,6 +142,19 @@ export function TransactionForm({ categories, editItem, onSuccess, onCancel, def
           placeholder="선택하세요"
           value={form.category_id}
           onChange={(e) => setForm({ ...form, category_id: e.target.value })}
+        />
+      )}
+
+      {form.type === 'income' && (
+        <Select
+          id="income_kind"
+          label="종류"
+          options={[
+            { value: '', label: '고정 수입 (급여 등)' },
+            ...Object.entries(INCOME_KINDS).map(([value, { label }]) => ({ value, label })),
+          ]}
+          value={form.income_kind}
+          onChange={(e) => setForm({ ...form, income_kind: e.target.value })}
         />
       )}
 

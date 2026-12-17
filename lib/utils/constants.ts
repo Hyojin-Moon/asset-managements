@@ -1,4 +1,4 @@
-import type { AssetKind, CardProvider, PersonType } from '@/types'
+import type { AssetKind, CardProvider, IncomeKind, PersonType } from '@/types'
 
 export const PERSON_TYPES: PersonType[] = ['공통', '효진', '호영', '정우']
 
@@ -27,6 +27,14 @@ export const CARD_LABELS: Record<CardProvider, string> = {
   samsung: '삼성카드',
   kb: '국민카드',
   other: '카드',
+}
+
+export const INCOME_KINDS: Record<IncomeKind, { label: string; emoji: string }> = {
+  allowance: { label: '용돈', emoji: '💝' },
+  event: { label: '경조사', emoji: '💌' },
+  bonus: { label: '상여', emoji: '🎉' },
+  refund: { label: '환급·지원금', emoji: '🧾' },
+  other: { label: '기타', emoji: '💰' },
 }
 
 export const CHART_COLORS = [
