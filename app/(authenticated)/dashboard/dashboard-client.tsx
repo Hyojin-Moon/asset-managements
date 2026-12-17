@@ -106,6 +106,60 @@ export function DashboardClient({
 
       {/* Cards Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Savings */}
+        <Card hover className="lg:col-span-2">
+          <CardHeader>
+            <CardTitle>
+              <span className="flex items-center gap-2">
+                <PiggyBank className="h-4 w-4 text-warm" />
+                자산 현황
+              </span>
+            </CardTitle>
+            <Link href="/savings" className="flex items-center gap-1 text-xs text-primary font-medium hover:text-primary-dark transition-colors">
+              전체 <ArrowRight className="h-3 w-3" />
+            </Link>
+          </CardHeader>
+          <CardContent>
+            {(savingsAccounts.length > 0 || assets.length > 0 || loans.length > 0) && (
+              <div className="mb-5">
+                <AssetSummary accounts={savingsAccounts} assets={assets} loans={loans} />
+              </div>
+            )}
+            {savingsAccounts.length === 0 ? (
+              <EmptyBox emoji="🏦" text="저축 계좌를 등록해보세요" />
+            ) : (
+              <div className="space-y-3">
+                {savingsAccounts.slice(0, 3).map((account) => {
+                  const progress = account.target_amount > 0
+                    ? Math.min((account.current_balance / account.target_amount) * 100, 100)
+                    : 0
+                  return (
+                    <div key={account.id}>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-sm font-medium">
+                          {PERSON_EMOJI[account.person_type]} {account.name}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {formatKRW(account.current_balance)}
+                          {account.target_amount > 0 && ` / ${formatKRW(account.target_amount)}`}
+                        </span>
+                      </div>
+                      {account.target_amount > 0 && (
+                        <div className="h-3 bg-muted rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-warm rounded-full transition-all duration-500"
+                            style={{ width: `${Math.max(progress, 1)}%` }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
         {/* Person Breakdown */}
         <Card hover>
           <CardHeader>
@@ -165,7 +219,7 @@ export function DashboardClient({
         </Card>
 
         {/* Recent Transactions */}
-        <Card hover>
+        <Card hover className="lg:col-span-2">
           <CardHeader>
             <CardTitle>최근 거래</CardTitle>
             <Link href="/transactions" className="flex items-center gap-1 text-xs text-primary font-medium hover:text-primary-dark transition-colors">
@@ -197,60 +251,6 @@ export function DashboardClient({
                     </span>
                   </div>
                 ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Savings */}
-        <Card hover className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>
-              <span className="flex items-center gap-2">
-                <PiggyBank className="h-4 w-4 text-warm" />
-                자산 현황
-              </span>
-            </CardTitle>
-            <Link href="/savings" className="flex items-center gap-1 text-xs text-primary font-medium hover:text-primary-dark transition-colors">
-              전체 <ArrowRight className="h-3 w-3" />
-            </Link>
-          </CardHeader>
-          <CardContent>
-            {(savingsAccounts.length > 0 || assets.length > 0 || loans.length > 0) && (
-              <div className="mb-5">
-                <AssetSummary accounts={savingsAccounts} assets={assets} loans={loans} />
-              </div>
-            )}
-            {savingsAccounts.length === 0 ? (
-              <EmptyBox emoji="🏦" text="저축 계좌를 등록해보세요" />
-            ) : (
-              <div className="space-y-3">
-                {savingsAccounts.slice(0, 3).map((account) => {
-                  const progress = account.target_amount > 0
-                    ? Math.min((account.current_balance / account.target_amount) * 100, 100)
-                    : 0
-                  return (
-                    <div key={account.id}>
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-sm font-medium">
-                          {PERSON_EMOJI[account.person_type]} {account.name}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {formatKRW(account.current_balance)}
-                          {account.target_amount > 0 && ` / ${formatKRW(account.target_amount)}`}
-                        </span>
-                      </div>
-                      {account.target_amount > 0 && (
-                        <div className="h-3 bg-muted rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-warm rounded-full transition-all duration-500"
-                            style={{ width: `${Math.max(progress, 1)}%` }}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
               </div>
             )}
           </CardContent>

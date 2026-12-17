@@ -44,12 +44,12 @@ function Block({ label, total, rows, className }: {
 }) {
   return (
     <div className={`rounded-2xl border-2 p-4 ${className}`}>
-      <p className="text-sm font-medium opacity-80">{label}</p>
+      <p className="text-sm font-semibold">{label}</p>
       <p className="text-2xl font-bold mb-2">{formatKRW(total)}</p>
-      <ul className="space-y-1 text-xs">
+      <ul className="space-y-1 text-sm text-foreground">
         {rows.map((row, i) => (
           <li key={i} className="flex justify-between gap-3">
-            <span className="truncate opacity-80">{row.name}</span>
+            <span className="truncate">{row.name}</span>
             <span className="font-medium shrink-0">{formatKRW(row.amount)}</span>
           </li>
         ))}
