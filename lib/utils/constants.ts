@@ -1,4 +1,4 @@
-import type { PersonType } from '@/types'
+import type { AssetKind, PersonType } from '@/types'
 
 export const PERSON_TYPES: PersonType[] = ['공통', '효진', '호영', '정우']
 
@@ -48,3 +48,9 @@ export const MOBILE_NAV_ITEMS = [
   { label: '리포트', href: '/reports', icon: 'BarChart3' as const },
   { label: '더보기', href: '/more', icon: 'Menu' as const },
 ] as const
+
+export const ASSET_KINDS: Record<AssetKind, { label: string; emoji: string }> = {
+  home: { label: '집', emoji: '🏠' },
+  car: { label: '자동차', emoji: '🚗' },
+  other: { label: '기타', emoji: '💎' },
+}

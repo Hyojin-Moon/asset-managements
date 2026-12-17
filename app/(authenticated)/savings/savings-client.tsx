@@ -19,6 +19,8 @@ import {
   createSavingsTransaction,
   deleteSavingsTransaction,
 } from '@/lib/actions/savings'
+import { AssetCard } from '@/components/assets/asset-card'
+import { AssetFormModal } from '@/components/assets/asset-form-modal'
 import { LoanCard } from '@/components/loans/loan-card'
 import { LoanFormModal } from '@/components/loans/loan-form-modal'
 import { cn } from '@/lib/utils/cn'
@@ -26,11 +28,12 @@ import { formatKRW } from '@/lib/utils/format'
 import { PERSON_TYPES, PERSON_EMOJI, PERSON_BG_CLASSES } from '@/lib/utils/constants'
 import { Plus, Pencil, Trash2, PiggyBank, Landmark, ChevronDown, ChevronUp, ArrowDownCircle, ArrowUpCircle } from 'lucide-react'
 import { toast } from 'sonner'
-import type { BudgetItem, Loan, SavingsAccount, SavingsTransaction, PersonType, CreateSavingsAccountInput } from '@/types'
+import type { Asset, BudgetItem, Loan, SavingsAccount, SavingsTransaction, PersonType, CreateSavingsAccountInput } from '@/types'
 
 interface SavingsClientProps {
   initialAccounts: SavingsAccount[]
   loans: Loan[]
+  assets: Asset[]
   flow: { savings: number; principal: number; interest: number; paidLoanIds: string[] }
   expenseItems: BudgetItem[]
   currentMonth: string
@@ -38,10 +41,12 @@ interface SavingsClientProps {
 
 const TABS = ['전체', '저축', '대출'] as const
 
-export function SavingsClient({ initialAccounts, loans, flow, expenseItems, currentMonth }: SavingsClientProps) {
+export function SavingsClient({ initialAccounts, loans, assets, flow, expenseItems, currentMonth }: SavingsClientProps) {
   const [tab, setTab] = useState<(typeof TABS)[number]>('전체')
   const [loanFormOpen, setLoanFormOpen] = useState(false)
   const [editLoan, setEditLoan] = useState<Loan | null>(null)
+  const [assetFormOpen, setAssetFormOpen] = useState(false)
+  const [editAsset, setEditAsset] = useState<Asset | null>(null)
   const [accounts, setAccounts] = useState<SavingsAccount[]>(initialAccounts)
   const [formOpen, setFormOpen] = useState(false)
   const [editAccount, setEditAccount] = useState<SavingsAccount | null>(null)
@@ -52,6 +57,11 @@ export function SavingsClient({ initialAccounts, loans, flow, expenseItems, curr
 
   const totalSavings = accounts.reduce((s, a) => s + a.current_balance, 0)
   const totalLoans = loans.reduce((s, l) => s + l.current_balance, 0)
+
+  const totalAssetValue = assets.reduce((s, a) => s + a.value, 0)
+  const otherLoans = loans.filter((l) => !l.asset_id).reduce((s, l) => s + l.current_balance, 0)
+  const assetEquity = totalAssetValue - (totalLoans - otherLoans)
+  const grossAssets = totalSavings + totalAssetValue
 
   async function refresh() {
     const data = await getSavingsAccounts()
@@ -98,9 +108,12 @@ export function SavingsClient({ initialAccounts, loans, flow, expenseItems, curr
     <div>
       <Header
         title="저축 · 대출"
-        description="모은 돈과 갚을 돈을 함께 관리합니다"
+        description="모은 돈과 집, 갚을 돈을 함께 관리합니다"
         action={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" onClick={() => { setEditAsset(null); setAssetFormOpen(true) }}>
+              <Plus className="h-4 w-4" /> 자산
+            </Button>
             <Button variant="outline" onClick={() => { setEditLoan(null); setLoanFormOpen(true) }}>
               <Plus className="h-4 w-4" /> 대출
             </Button>
@@ -113,11 +126,17 @@ export function SavingsClient({ initialAccounts, loans, flow, expenseItems, curr
 
       {/* 순자산 요약 */}
       <div className="rounded-2xl border-2 border-warm-light bg-warm-bg p-5 mb-6">
-        <p className="text-sm text-warm-dark/70">순자산 (저축 − 대출)</p>
-        <p className="text-2xl font-bold text-warm-dark mb-4">{formatKRW(totalSavings - totalLoans)}</p>
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-          <SummaryItem label="총 저축" amount={totalSavings} />
-          <SummaryItem label="남은 대출" amount={totalLoans} />
+        <p className="text-sm text-warm-dark/70">순자산</p>
+        <p className="text-2xl font-bold text-warm-dark">{formatKRW(grossAssets - totalLoans)}</p>
+        <p className="text-xs text-warm-dark/70 mb-4">총자산 {formatKRW(grossAssets)} · 총대출 {formatKRW(totalLoans)}</p>
+        {assets.length > 0 && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pb-4 mb-4 border-b-2 border-warm-light/60">
+            <SummaryItem label="저축" amount={totalSavings} />
+            <SummaryItem label={assets.length === 1 ? `${assets[0].name} (내 몫)` : '자산 (내 몫)'} amount={assetEquity} />
+            <SummaryItem label="기타 대출" amount={0 - otherLoans} />
+          </div>
+        )}
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           <SummaryItem label="이번 달 저축" amount={flow.savings} />
           <SummaryItem label="이번 달 원금 상환" amount={flow.principal} />
           <SummaryItem label="이번 달 이자" amount={flow.interest} />
@@ -140,6 +159,30 @@ export function SavingsClient({ initialAccounts, loans, flow, expenseItems, curr
           </button>
         ))}
       </div>
+
+      {/* 자산 */}
+      {tab === '전체' && (assets.length > 0 ? (
+        <section className="mb-6">
+          <SectionTitle title="자산" count={assets.length} amount={totalAssetValue} />
+          <div className="space-y-4">
+            {assets.map((asset) => (
+              <AssetCard
+                key={asset.id}
+                asset={asset}
+                linkedLoans={loans.filter((l) => l.asset_id === asset.id)}
+                onEdit={() => { setEditAsset(asset); setAssetFormOpen(true) }}
+              />
+            ))}
+          </div>
+        </section>
+      ) : (
+        <button
+          onClick={() => { setEditAsset(null); setAssetFormOpen(true) }}
+          className="w-full mb-6 p-4 rounded-2xl border-2 border-dashed border-border text-sm text-muted-foreground hover:border-border-hover hover:text-foreground transition-colors"
+        >
+          🏠 집을 등록하면 대출을 뺀 내 몫까지 순자산에 보여드려요
+        </button>
+      ))}
 
       <div className={cn('grid gap-6 items-start', tab === '전체' && 'lg:grid-cols-2')}>
       {/* 저축 */}
@@ -325,6 +368,14 @@ export function SavingsClient({ initialAccounts, loans, flow, expenseItems, curr
         </section>
       )}
       </div>
+
+      {assetFormOpen && (
+        <AssetFormModal
+          onClose={() => { setAssetFormOpen(false); setEditAsset(null) }}
+          editAsset={editAsset}
+          loans={loans.filter((l) => !l.asset_id || l.asset_id === editAsset?.id)}
+        />
+      )}
 
       {loanFormOpen && (
         <LoanFormModal

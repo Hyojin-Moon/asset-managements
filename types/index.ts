@@ -302,6 +302,7 @@ export interface Loan {
   grace_months: number
   payment_day?: number | null
   budget_item_id?: string | null
+  asset_id?: string | null
   description?: string | null
   is_active: boolean
   created_at: string
@@ -330,4 +331,36 @@ export interface LoanInput {
   payment_day: number | null
   budget_item_id: string | null
   description: string | null
+}
+
+// ===== 자산 =====
+export type AssetKind = 'home' | 'car' | 'other'
+
+export interface Asset {
+  id: string
+  family_id: string
+  name: string
+  kind: AssetKind
+  person_type: PersonType
+  value: number
+  valued_on: string
+  description?: string | null
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface AssetValuation {
+  id: string
+  value: number
+  valued_on: string
+}
+
+export interface AssetInput {
+  name: string
+  kind: AssetKind
+  person_type: PersonType
+  value: number
+  description: string | null
+  loan_ids: string[]
 }
